@@ -1,0 +1,1 @@
+/workspaces/fn/MyRemoteSystem/publish_win/Client/ClientApp.exe

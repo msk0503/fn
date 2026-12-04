@@ -1,0 +1,9 @@
+/workspaces/fn/MyRemoteSystem/SharedProtocol/bin/Release/net10.0/SharedProtocol.deps.json
+/workspaces/fn/MyRemoteSystem/SharedProtocol/bin/Release/net10.0/SharedProtocol.dll
+/workspaces/fn/MyRemoteSystem/SharedProtocol/obj/Release/net10.0/SharedProtocol.GeneratedMSBuildEditorConfig.editorconfig
+/workspaces/fn/MyRemoteSystem/SharedProtocol/obj/Release/net10.0/SharedProtocol.AssemblyInfoInputs.cache
+/workspaces/fn/MyRemoteSystem/SharedProtocol/obj/Release/net10.0/SharedProtocol.AssemblyInfo.cs
+/workspaces/fn/MyRemoteSystem/SharedProtocol/obj/Release/net10.0/SharedProtocol.csproj.CoreCompileInputs.cache
+/workspaces/fn/MyRemoteSystem/SharedProtocol/obj/Release/net10.0/SharedProtocol.dll
+/workspaces/fn/MyRemoteSystem/SharedProtocol/obj/Release/net10.0/refint/SharedProtocol.dll
+/workspaces/fn/MyRemoteSystem/SharedProtocol/obj/Release/net10.0/ref/SharedProtocol.dll

@@ -1,0 +1,4 @@
+/workspaces/fn/MyRemoteSystem/publish_win/Server/appsettings.Development.json
+/workspaces/fn/MyRemoteSystem/publish_win/Server/appsettings.json
+/workspaces/fn/MyRemoteSystem/publish_win/Server/aspnetcorev2_inprocess.dll
+/workspaces/fn/MyRemoteSystem/publish_win/Server/ServerApp.exe

@@ -1,0 +1,12 @@
+{
+  "version": 2,
+  "dgSpecHash": "aVtsf/azc60=",
+  "success": true,
+  "projectFilePath": "/workspaces/fn/MyRemoteSystem/SharedProtocol/SharedProtocol.csproj",
+  "expectedPackageFiles": [
+    "/home/codespace/.nuget/packages/microsoft.net.illink.tasks/10.0.14/microsoft.net.illink.tasks.10.0.14.nupkg.sha512",
+    "/home/codespace/.nuget/packages/microsoft.netcore.app.runtime.win-x64/10.0.14/microsoft.netcore.app.runtime.win-x64.10.0.14.nupkg.sha512",
+    "/home/codespace/.nuget/packages/microsoft.aspnetcore.app.runtime.win-x64/10.0.14/microsoft.aspnetcore.app.runtime.win-x64.10.0.14.nupkg.sha512"
+  ],
+  "logs": []
+}
