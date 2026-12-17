@@ -16,6 +16,7 @@ namespace RemoteClient
     {
         [DllImport("user32.dll")]
         static extern bool SetProcessDPIAware();
+        [DllImport("user32.dll")] static extern int GetSystemMetrics(int nIndex);
 
         [DllImport("user32.dll", SetLastError = true)]
         static extern IntPtr CreateDesktop(string lpszDesktop, IntPtr lpszDevice, IntPtr pDevmode, int dwFlags, uint dwDesiredAccess, IntPtr lpsa);
@@ -100,8 +101,8 @@ namespace RemoteClient
         static IntPtr _focusedHwnd = IntPtr.Zero;
         static ClientWebSocket _ws = new ClientWebSocket();
         static ClientConfig _config;
-        static int _screenW = 1280;
-        static int _screenH = 800;
+        static int _screenW = GetSystemMetrics(0);
+        static int _screenH = GetSystemMetrics(1);
 
         static void Main(string[] args)
         {

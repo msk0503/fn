@@ -155,7 +155,7 @@ namespace RemoteServer
   <style>
     body { background: #141414; color: #eee; font-family: sans-serif; text-align: center; margin: 0; padding: 8px; }
     .panel { background: #222; padding: 8px; margin-bottom: 8px; border-radius: 5px; display: inline-block; }
-    canvas { border: 1px solid #444; cursor: default; max-width: 100%; display: block; margin: 0 auto; outline: none; }
+    canvas { border: 1px solid #444; cursor: default; max-width: 98vw; max-height: calc(100vh - 65px); width: auto; height: auto; display: block; margin: 0 auto; outline: none; }
     input, button { padding: 5px 8px; font-size: 13px; margin: 2px; }
   </style>
 </head>
