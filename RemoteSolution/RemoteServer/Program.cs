@@ -13,11 +13,10 @@ namespace RemoteServer
     {
         static WebSocket _agentSocket;
         static WebSocket _viewerSocket;
-        static string _activeSessionKey = "MySecretSessionKey2026"; // 기본 통신 암호화 키
+        static string _activeSessionKey = "MySecretSessionKey2026";
 
         static void Main(string[] args)
         {
-            // 콘솔 명령어로 직접 config.dat 생성 지원: RemoteServer.exe --gen-config 1.2.3.4 8080 MyKey
             if (args.Length == 4 && args[0] == "--gen-config")
             {
                 var cfg = new ClientConfig { ServerIp = args[1], ServerPort = int.Parse(args[2]), SessionKey = args[3] };
@@ -31,7 +30,7 @@ namespace RemoteServer
             HttpListener listener = new HttpListener();
             listener.Prefixes.Add("http://+:8080/");
             listener.Start();
-            Console.WriteLine($"암호화 중계 서버 시작됨 (포트 8080) | 현재 세션 키: {_activeSessionKey}");
+            Console.WriteLine($"Full-Desktop 암호화 중계 서버 시작됨 (포트 8080) | 키: {_activeSessionKey}");
 
             while (true)
             {
@@ -43,7 +42,6 @@ namespace RemoteServer
         static async Task HandleContext(HttpListenerContext ctx)
         {
             string path = ctx.Request.Url.AbsolutePath;
-
             try
             {
                 if (ctx.Request.IsWebSocketRequest)
@@ -53,10 +51,10 @@ namespace RemoteServer
 
                     if (path == "/ws/agent")
                     {
-                        Console.WriteLine("[+] 암호화 클라이언트 연결됨");
+                        Console.WriteLine("[+] 전체 데스크톱 에이전트 연결됨");
                         _agentSocket = ws;
                         await AgentToViewerLoop(ws);
-                        Console.WriteLine("[-] 클라이언트 연결 종료");
+                        Console.WriteLine("[-] 에이전트 연결 종료");
                     }
                     else if (path == "/ws/viewer")
                     {
@@ -68,7 +66,6 @@ namespace RemoteServer
                 }
                 else if (path == "/download-config")
                 {
-                    // 서버 웹 UI에서 입력받은 값으로 암호화된 config.dat 즉시 생성 및 다운로드
                     string ip = ctx.Request.QueryString["ip"] ?? "127.0.0.1";
                     int port = int.Parse(ctx.Request.QueryString["port"] ?? "8080");
                     string key = ctx.Request.QueryString["key"] ?? _activeSessionKey;
@@ -102,7 +99,6 @@ namespace RemoteServer
             catch { try { ctx.Response.Close(); } catch { } }
         }
 
-        // 클라이언트로부터 암호화된 JPEG 프레임을 받아 복호화 후 뷰어로 전달
         static async Task AgentToViewerLoop(WebSocket agentWs)
         {
             byte[] buffer = new byte[1024 * 1024];
@@ -126,12 +122,11 @@ namespace RemoteServer
                             await _viewerSocket.SendAsync(new ArraySegment<byte>(decryptedJpeg), WebSocketMessageType.Binary, true, CancellationToken.None);
                         }
                     }
-                    catch { /* 세션 키가 불일치하는 비인가 패킷 무시 */ }
+                    catch { }
                 }
             }
         }
 
-        // 뷰어로부터 제어 명령을 받아 AES-256으로 암호화한 뒤 클라이언트로 전송
         static async Task ViewerToAgentLoop(WebSocket viewerWs)
         {
             byte[] buffer = new byte[4096];
@@ -145,7 +140,6 @@ namespace RemoteServer
                     byte[] plainCmd = new byte[res.Count];
                     Array.Copy(buffer, 0, plainCmd, 0, res.Count);
                     byte[] encryptedCmd = CryptoHelper.EncryptPacket(plainCmd, _activeSessionKey);
-
                     await _agentSocket.SendAsync(new ArraySegment<byte>(encryptedCmd), WebSocketMessageType.Binary, true, CancellationToken.None);
                 }
             }
@@ -157,12 +151,12 @@ namespace RemoteServer
 <html>
 <head>
   <meta charset='utf-8'>
-  <title>Encrypted Remote Console</title>
+  <title>Full Virtual Desktop RDP</title>
   <style>
-    body { background: #181818; color: #eee; font-family: sans-serif; text-align: center; margin: 0; padding: 10px; }
-    .panel { background: #252526; padding: 10px; margin-bottom: 10px; border-radius: 6px; display: inline-block; }
-    canvas { border: 1px solid #444; cursor: crosshair; max-width: 100%; display: block; margin: 0 auto; }
-    input, button { padding: 6px 10px; font-size: 13px; margin: 2px; }
+    body { background: #141414; color: #eee; font-family: sans-serif; text-align: center; margin: 0; padding: 8px; }
+    .panel { background: #222; padding: 8px; margin-bottom: 8px; border-radius: 5px; display: inline-block; }
+    canvas { border: 1px solid #444; cursor: default; max-width: 100%; display: block; margin: 0 auto; outline: none; }
+    input, button { padding: 5px 8px; font-size: 13px; margin: 2px; }
   </style>
 </head>
 <body>
@@ -170,22 +164,21 @@ namespace RemoteServer
     <strong>[설정 파일 발급]</strong>
     IP: <input type='text' id='cfgIp' value='127.0.0.1' size='12'>
     Port: <input type='text' id='cfgPort' value='8080' size='5'>
-    Key: <input type='text' id='cfgKey' value='MySecretSessionKey2026' size='18'>
-    <button onclick='downloadConfig()'>config.dat 생성 및 다운로드</button>
+    Key: <input type='text' id='cfgKey' value='MySecretSessionKey2026' size='16'>
+    <button onclick='downloadConfig()'>config.dat 생성</button>
+    |
+    <button onclick=""ws.send('KEY|91')"">Win키(시작)</button>
+    <button onclick=""ws.send('KEY|13')"">Enter</button>
+    <button onclick=""ws.send('KEY|8')"">Backspace</button>
+    <button onclick=""ws.send('KEY|27')"">ESC</button>
   </div>
-  <br>
-  <div class='panel'>
-    <input type='text' id='txtInput' placeholder='전송할 텍스트...' onkeydown=""if(event.key==='Enter') sendText()"">
-    <button onclick='sendText()'>텍스트 전송</button>
-    <button onclick=""sendCmd('KEY|13')"">Enter</button>
-    <button onclick=""sendCmd('KEY|8')"">Backspace</button>
-  </div>
-  <canvas id='screen'></canvas>
+  <canvas id='screen' tabindex='0' oncontextmenu='return false;'></canvas>
   <script>
     const canvas = document.getElementById('screen');
     const ctx = canvas.getContext('2d');
     const ws = new WebSocket(`ws://${location.host}/ws/viewer`);
     ws.binaryType = 'blob';
+    let isDragging = false;
 
     ws.onmessage = (e) => {
       if (e.data instanceof Blob) {
@@ -200,21 +193,47 @@ namespace RemoteServer
       }
     };
 
-    canvas.addEventListener('mousedown', (e) => {
+    function getPos(e) {
       const rect = canvas.getBoundingClientRect();
-      const x = Math.round((e.clientX - rect.left) * (canvas.width / rect.width));
-      const y = Math.round((e.clientY - rect.top) * (canvas.height / rect.height));
-      ws.send(`CLICK|${x}|${y}`);
-    });
-
-    function sendText() {
-      const input = document.getElementById('txtInput');
-      if (!input.value) return;
-      ws.send(`TEXT|${input.value}`);
-      input.value = '';
+      return {
+        x: Math.round((e.clientX - rect.left) * (canvas.width / rect.width)),
+        y: Math.round((e.clientY - rect.top) * (canvas.height / rect.height))
+      };
     }
 
-    function sendCmd(cmd) { ws.send(cmd); }
+    canvas.addEventListener('mousedown', (e) => {
+      canvas.focus();
+      isDragging = true;
+      const p = getPos(e);
+      ws.send(`MDOWN|${e.button}|${p.x}|${p.y}`);
+    });
+
+    canvas.addEventListener('mouseup', (e) => {
+      isDragging = false;
+      const p = getPos(e);
+      ws.send(`MUP|${e.button}|${p.x}|${p.y}`);
+    });
+
+    canvas.addEventListener('mousemove', (e) => {
+      if (!isDragging) return;
+      const p = getPos(e);
+      ws.send(`MMOVE|1|${p.x}|${p.y}`);
+    });
+
+    canvas.addEventListener('wheel', (e) => {
+      e.preventDefault();
+      const p = getPos(e);
+      ws.send(`WHEEL|${e.deltaY}|${p.x}|${p.y}`);
+    });
+
+    canvas.addEventListener('keydown', (e) => {
+      e.preventDefault();
+      if (e.key.length === 1) {
+        ws.send(`TEXT|${e.key}`);
+      } else {
+        ws.send(`KEY|${e.keyCode}`);
+      }
+    });
 
     function downloadConfig() {
       const ip = encodeURIComponent(document.getElementById('cfgIp').value);
