@@ -1,0 +1,26 @@
+name: Build DesktopChromeAgent (.NET 4.8)
+
+on:
+  push:
+    branches: [ main ]
+    paths:
+      - 'DesktopChromeAgent/**'
+      - '.github/workflows/build-desktop-agent.yml'
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Build DesktopChromeAgent (Release)
+        run: dotnet build DesktopChromeAgent/DesktopChromeAgent.csproj -c Release
+
+      - name: Upload DesktopChromeAgent.exe Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: DesktopChromeAgent-Win64
+          path: DesktopChromeAgent/bin/Release/net48/DesktopChromeAgent.exe
+          if-no-files-found: error
