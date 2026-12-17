@@ -1,0 +1,7 @@
+/workspaces/fn/MyRemoteSystem/publish_net45/ClientApp.exe.config
+/workspaces/fn/MyRemoteSystem/publish_net45/ClientApp.exe
+/workspaces/fn/MyRemoteSystem/ClientApp/obj/Release/net45/ClientApp.GeneratedMSBuildEditorConfig.editorconfig
+/workspaces/fn/MyRemoteSystem/ClientApp/obj/Release/net45/ClientApp.AssemblyInfoInputs.cache
+/workspaces/fn/MyRemoteSystem/ClientApp/obj/Release/net45/ClientApp.AssemblyInfo.cs
+/workspaces/fn/MyRemoteSystem/ClientApp/obj/Release/net45/ClientApp.csproj.CoreCompileInputs.cache
+/workspaces/fn/MyRemoteSystem/ClientApp/obj/Release/net45/ClientApp.exe
