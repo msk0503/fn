@@ -1,0 +1,382 @@
+using System;
+using System.Collections.Generic;
+using System.Diagnostics;
+using System.Drawing;
+using System.Drawing.Imaging;
+using System.IO;
+using System.Linq;
+using System.Runtime.InteropServices;
+using System.Text;
+using System.Threading;
+using System.Web.Script.Serialization;
+using Microsoft.Win32;
+
+namespace DesktopChromeAgent
+{
+    public class VirtualChromeEngine : IDisposable
+    {
+        private IntPtr _hDesktop = IntPtr.Zero;
+        private IntPtr _hOriginalDesktop = IntPtr.Zero;
+        private IntPtr _chromeTopHwnd = IntPtr.Zero;
+        private uint _rootChromePid = 0;
+        private string _activeProfileDirPath = string.Empty;
+        private ChromeConflictGuard _conflictGuard;
+        private readonly object _lockObj = new object();
+        private const string DESKTOP_NAME = "HiddenWorkDesk";
+
+        [DllImport("user32.dll", SetLastError = true)]
+        private static extern IntPtr CreateDesktop(string lpszDesktop, IntPtr lpszDevice, IntPtr pDevmode, int dwFlags, uint dwDesiredAccess, IntPtr lpsa);
+
+        [DllImport("user32.dll", SetLastError = true)]
+        private static extern bool CloseDesktop(IntPtr hDesktop);
+
+        [DllImport("user32.dll")]
+        private static extern IntPtr GetThreadDesktop(uint dwThreadId);
+
+        [DllImport("user32.dll")]
+        private static extern bool SetThreadDesktop(IntPtr hDesktop);
+
+        [DllImport("kernel32.dll")]
+        private static extern uint GetCurrentThreadId();
+
+        [DllImport("kernel32.dll", SetLastError = true, CharSet = CharSet.Unicode)]
+        private static extern bool CreateProcess(
+            string lpApplicationName, string lpCommandLine, IntPtr lpProcessAttributes, IntPtr lpThreadAttributes,
+            bool bInheritHandles, uint dwCreationFlags, IntPtr lpEnvironment, string lpCurrentDirectory,
+            ref STARTUPINFO lpStartupInfo, out PROCESS_INFORMATION lpProcessInformation);
+
+        private delegate bool EnumWindowsProc(IntPtr hWnd, IntPtr lParam);
+
+        [DllImport("user32.dll")]
+        private static extern bool EnumWindows(EnumWindowsProc lpEnumFunc, IntPtr lParam);
+
+        [DllImport("user32.dll")]
+        private static extern bool EnumDesktopWindows(IntPtr hDesktop, EnumWindowsProc lpfn, IntPtr lParam);
+
+        [DllImport("user32.dll", CharSet = CharSet.Auto)]
+        private static extern int GetClassName(IntPtr hWnd, StringBuilder lpClassName, int nMaxCount);
+
+        [DllImport("user32.dll")]
+        private static extern uint GetWindowThreadProcessId(IntPtr hWnd, out uint lpdwProcessId);
+
+        [DllImport("user32.dll")]
+        private static extern bool IsWindowVisible(IntPtr hWnd);
+
+        [DllImport("user32.dll")]
+        private static extern bool IsWindow(IntPtr hWnd);
+
+        [DllImport("user32.dll")]
+        private static extern bool PrintWindow(IntPtr hwnd, IntPtr hdcBlt, uint nFlags);
+
+        [DllImport("user32.dll")]
+        private static extern bool GetWindowRect(IntPtr hWnd, out RECT lpRect);
+
+        [DllImport("user32.dll", SetLastError = true)]
+        private static extern IntPtr FindWindowEx(IntPtr hwndParent, IntPtr hwndChildAfter, string lpszClass, string lpszWindow);
+
+        [DllImport("user32.dll")]
+        private static extern bool PostMessage(IntPtr hWnd, uint Msg, IntPtr wParam, IntPtr lParam);
+
+        [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
+        private struct STARTUPINFO
+        {
+            public int cb; public string lpReserved; public string lpDesktop; public string lpTitle;
+            public int dwX; public int dwY; public int dwXSize; public int dwYSize;
+            public int dwXCountChars; public int dwYCountChars; public int dwFillAttribute;
+            public int dwFlags; public short wShowWindow; public short cbReserved2;
+            public IntPtr lpReserved2; public IntPtr hStdInput; public IntPtr hStdOutput; public IntPtr hStdError;
+        }
+
+        [StructLayout(LayoutKind.Sequential)]
+        private struct PROCESS_INFORMATION
+        {
+            public IntPtr hProcess; public IntPtr hThread; public uint dwProcessId; public uint dwThreadId;
+        }
+
+        [StructLayout(LayoutKind.Sequential)]
+        public struct RECT { public int Left, Top, Right, Bottom; }
+
+        private const uint GENERIC_ALL = 0x10000000;
+        private const uint PW_RENDERFULLCONTENT = 0x00000002;
+        private const uint WM_CLOSE = 0x0010;
+        private const uint WM_LBUTTONDOWN = 0x0201;
+        private const uint WM_LBUTTONUP = 0x0202;
+        private const uint WM_CHAR = 0x0102;
+        private const uint WM_KEYDOWN = 0x0100;
+        private const uint WM_KEYUP = 0x0101;
+
+        public bool IsActive
+        {
+            get
+            {
+                lock (_lockObj)
+                {
+                    return _hDesktop != IntPtr.Zero && _chromeTopHwnd != IntPtr.Zero && IsWindow(_chromeTopHwnd);
+                }
+            }
+        }
+
+        public bool LaunchInVirtualDesktop(string startUrl = "https://google.com")
+        {
+            lock (_lockObj)
+            {
+                if (IsActive) return true;
+                if (IsDefaultDesktopChromeRunning()) return false;
+
+                string chromeExe = FindChromeExecutable();
+                string profileName = GetLastUsedProfileName(out string fullProfilePath);
+                if (string.IsNullOrEmpty(chromeExe) || string.IsNullOrEmpty(profileName)) return false;
+
+                _activeProfileDirPath = fullProfilePath;
+                _hOriginalDesktop = GetThreadDesktop(GetCurrentThreadId());
+                _hDesktop = CreateDesktop(DESKTOP_NAME, IntPtr.Zero, IntPtr.Zero, 0, GENERIC_ALL, IntPtr.Zero);
+                if (_hDesktop == IntPtr.Zero) return false;
+
+                _conflictGuard?.Dispose();
+                _conflictGuard = new ChromeConflictGuard(
+                    () => IsActive,
+                    GetVirtualDesktopProcessIds,
+                    () => StopAndCleanInternal(deleteHistory: false),
+                    _activeProfileDirPath
+                );
+                _conflictGuard.StartMonitoring();
+
+                STARTUPINFO si = new STARTUPINFO();
+                si.cb = Marshal.SizeOf(si);
+                si.lpDesktop = DESKTOP_NAME;
+
+                string cmdLine = $"\"{chromeExe}\" --profile-directory=\"{profileName}\" --disable-gpu --no-first-run --no-default-browser-check --window-position=0,0 --window-size=1280,800 \"{startUrl}\"";
+                if (!CreateProcess(null, cmdLine, IntPtr.Zero, IntPtr.Zero, false, 0, IntPtr.Zero, null, ref si, out PROCESS_INFORMATION pi))
+                {
+                    StopAndCleanInternal(deleteHistory: false);
+                    return false;
+                }
+
+                _rootChromePid = pi.dwProcessId;
+
+                for (int i = 0; i < 100; i++)
+                {
+                    Thread.Sleep(50);
+                    IntPtr found = IntPtr.Zero;
+                    EnumDesktopWindows(_hDesktop, (hWnd, lParam) =>
+                    {
+                        if (!IsWindowVisible(hWnd)) return true;
+                        StringBuilder sb = new StringBuilder(256);
+                        GetClassName(hWnd, sb, sb.Capacity);
+                        if (sb.ToString() == "Chrome_WidgetWin_1") { found = hWnd; return false; }
+                        return true;
+                    }, IntPtr.Zero);
+
+                    if (found != IntPtr.Zero)
+                    {
+                        _chromeTopHwnd = found;
+                        return true;
+                    }
+                }
+
+                StopAndCleanInternal(deleteHistory: false);
+                return false;
+            }
+        }
+
+        public byte[] CaptureJpeg(long quality = 75L)
+        {
+            if (!IsActive) return null;
+
+            SetThreadDesktop(_hDesktop);
+            try
+            {
+                GetWindowRect(_chromeTopHwnd, out RECT rect);
+                int w = rect.Right - rect.Left;
+                int h = rect.Bottom - rect.Top;
+                if (w <= 0 || h <= 0) return null;
+
+                using (Bitmap bmp = new Bitmap(w, h))
+                {
+                    using (Graphics g = Graphics.FromImage(bmp))
+                    {
+                        IntPtr hdc = g.GetHdc();
+                        PrintWindow(_chromeTopHwnd, hdc, PW_RENDERFULLCONTENT);
+                        g.ReleaseHdc(hdc);
+                    }
+
+                    using (MemoryStream ms = new MemoryStream())
+                    {
+                        ImageCodecInfo jpgEncoder = ImageCodecInfo.GetImageDecoders().First(c => c.FormatID == ImageFormat.Jpeg.Guid);
+                        EncoderParameters ep = new EncoderParameters(1);
+                        ep.Param[0] = new EncoderParameter(System.Drawing.Imaging.Encoder.Quality, quality);
+                        bmp.Save(ms, jpgEncoder, ep);
+                        return ms.ToArray();
+                    }
+                }
+            }
+            finally
+            {
+                SetThreadDesktop(_hOriginalDesktop);
+            }
+        }
+
+        public void SendClick(int x, int y)
+        {
+            IntPtr target = GetRenderWidget();
+            if (target == IntPtr.Zero) return;
+            IntPtr lParam = (IntPtr)((y << 16) | (x & 0xFFFF));
+            PostMessage(target, WM_LBUTTONDOWN, (IntPtr)1, lParam);
+            Thread.Sleep(25);
+            PostMessage(target, WM_LBUTTONUP, IntPtr.Zero, lParam);
+        }
+
+        public void SendText(string text)
+        {
+            IntPtr target = GetRenderWidget();
+            if (target == IntPtr.Zero) return;
+            foreach (char c in text)
+            {
+                PostMessage(target, WM_CHAR, (IntPtr)c, IntPtr.Zero);
+                Thread.Sleep(15);
+            }
+        }
+
+        public void SendKey(int vkCode)
+        {
+            IntPtr target = GetRenderWidget();
+            if (target == IntPtr.Zero) return;
+            PostMessage(target, WM_KEYDOWN, (IntPtr)vkCode, IntPtr.Zero);
+            Thread.Sleep(20);
+            PostMessage(target, WM_KEYUP, (IntPtr)vkCode, IntPtr.Zero);
+        }
+
+        public void StopAndDeleteHistory()
+        {
+            StopAndCleanInternal(deleteHistory: true);
+        }
+
+        private void StopAndCleanInternal(bool deleteHistory)
+        {
+            lock (_lockObj)
+            {
+                if (_chromeTopHwnd != IntPtr.Zero && IsWindow(_chromeTopHwnd))
+                {
+                    PostMessage(_chromeTopHwnd, WM_CLOSE, IntPtr.Zero, IntPtr.Zero);
+                    Thread.Sleep(300);
+                }
+
+                foreach (int pid in GetVirtualDesktopProcessIds())
+                {
+                    try { var p = Process.GetProcessById(pid); if (!p.HasExited) p.Kill(); } catch { }
+                }
+
+                if (_hDesktop != IntPtr.Zero)
+                {
+                    CloseDesktop(_hDesktop);
+                    _hDesktop = IntPtr.Zero;
+                }
+
+                _chromeTopHwnd = IntPtr.Zero;
+                _rootChromePid = 0;
+
+                if (deleteHistory && !string.IsNullOrEmpty(_activeProfileDirPath))
+                {
+                    Thread.Sleep(300);
+                    ChromeConflictGuard.DeleteChromeHistoryFiles(_activeProfileDirPath);
+                }
+            }
+        }
+
+        private HashSet<int> GetVirtualDesktopProcessIds()
+        {
+            var pids = new HashSet<int>();
+            if (_rootChromePid != 0) pids.Add((int)_rootChromePid);
+
+            if (_hDesktop != IntPtr.Zero)
+            {
+                EnumDesktopWindows(_hDesktop, (hWnd, lParam) =>
+                {
+                    GetWindowThreadProcessId(hWnd, out uint pid);
+                    if (pid != 0) pids.Add((int)pid);
+                    return true;
+                }, IntPtr.Zero);
+            }
+
+            return pids;
+        }
+
+        private bool IsDefaultDesktopChromeRunning()
+        {
+            bool running = false;
+            EnumWindows((hWnd, lParam) =>
+            {
+                if (!IsWindowVisible(hWnd)) return true;
+                StringBuilder sb = new StringBuilder(256);
+                GetClassName(hWnd, sb, sb.Capacity);
+                if (sb.ToString() == "Chrome_WidgetWin_1") { running = true; return false; }
+                return true;
+            }, IntPtr.Zero);
+            return running;
+        }
+
+        private IntPtr GetRenderWidget()
+        {
+            if (!IsActive) return IntPtr.Zero;
+            IntPtr render = FindWindowEx(_chromeTopHwnd, IntPtr.Zero, "Chrome_RenderWidgetHostHWND", null);
+            return render != IntPtr.Zero ? render : _chromeTopHwnd;
+        }
+
+        private string FindChromeExecutable()
+        {
+            string[] regPaths = {
+                @"HKEY_LOCAL_MACHINE\SOFTWARE\Microsoft\Windows\CurrentVersion\App Paths\chrome.exe",
+                @"HKEY_CURRENT_USER\SOFTWARE\Microsoft\Windows\CurrentVersion\App Paths\chrome.exe"
+            };
+            foreach (var rp in regPaths)
+            {
+                string val = Registry.GetValue(rp, "", null) as string;
+                if (!string.IsNullOrEmpty(val) && File.Exists(val)) return val;
+            }
+            string[] fallbacks = {
+                Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), @"Google\Chrome\Application\chrome.exe"),
+                Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFilesX86), @"Google\Chrome\Application\chrome.exe"),
+                Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), @"Google\Chrome\Application\chrome.exe")
+            };
+            return fallbacks.FirstOrDefault(File.Exists);
+        }
+
+        private string GetLastUsedProfileName(out string fullProfilePath)
+        {
+            string userData = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), @"Google\Chrome\User Data");
+            string lsPath = Path.Combine(userData, "Local State");
+            string selected = "Default";
+
+            if (File.Exists(lsPath))
+            {
+                try
+                {
+                    string json = File.ReadAllText(lsPath, Encoding.UTF8);
+                    var serializer = new JavaScriptSerializer { MaxJsonLength = int.MaxValue };
+                    var root = serializer.Deserialize<Dictionary<string, object>>(json);
+                    var profileObj = root["profile"] as Dictionary<string, object>;
+                    if (profileObj != null && profileObj.ContainsKey("last_used"))
+                    {
+                        string lu = profileObj["last_used"] as string;
+                        if (!string.IsNullOrEmpty(lu) && Directory.Exists(Path.Combine(userData, lu))) selected = lu;
+                    }
+                    else
+                    {
+                        var infoCache = profileObj?["info_cache"] as Dictionary<string, object>;
+                        if (infoCache != null && infoCache.Count > 0) selected = infoCache.Keys.First();
+                    }
+                }
+                catch { }
+            }
+
+            fullProfilePath = Path.Combine(userData, selected);
+            return selected;
+        }
+
+        public void Dispose()
+        {
+            _conflictGuard?.Dispose();
+            StopAndCleanInternal(deleteHistory: true);
+        }
+    }
+}
