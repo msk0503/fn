@@ -1,9 +1,11 @@
 using System;
+using System.IO;
 using System.Net;
 using System.Net.WebSockets;
 using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
+using RemoteShared;
 
 namespace RemoteServer
 {
@@ -11,13 +13,25 @@ namespace RemoteServer
     {
         static WebSocket _agentSocket;
         static WebSocket _viewerSocket;
+        static string _activeSessionKey = "MySecretSessionKey2026"; // 기본 통신 암호화 키
 
         static void Main(string[] args)
         {
+            // 콘솔 명령어로 직접 config.dat 생성 지원: RemoteServer.exe --gen-config 1.2.3.4 8080 MyKey
+            if (args.Length == 4 && args[0] == "--gen-config")
+            {
+                var cfg = new ClientConfig { ServerIp = args[1], ServerPort = int.Parse(args[2]), SessionKey = args[3] };
+                File.WriteAllBytes("config.dat", CryptoHelper.EncryptConfig(cfg));
+                Console.WriteLine("[완료] 암호화된 config.dat 파일이 생성되었습니다.");
+                return;
+            }
+
+            if (args.Length >= 1) _activeSessionKey = args[0];
+
             HttpListener listener = new HttpListener();
             listener.Prefixes.Add("http://+:8080/");
             listener.Start();
-            Console.WriteLine("중앙 중계 서버 시작됨 (포트 8080)...");
+            Console.WriteLine($"암호화 중계 서버 시작됨 (포트 8080) | 현재 세션 키: {_activeSessionKey}");
 
             while (true)
             {
@@ -30,62 +44,111 @@ namespace RemoteServer
         {
             string path = ctx.Request.Url.AbsolutePath;
 
-            if (ctx.Request.IsWebSocketRequest)
+            try
             {
-                var wsCtx = await ctx.AcceptWebSocketAsync(null);
-                var ws = wsCtx.WebSocket;
+                if (ctx.Request.IsWebSocketRequest)
+                {
+                    var wsCtx = await ctx.AcceptWebSocketAsync(null);
+                    var ws = wsCtx.WebSocket;
 
-                if (path == "/ws/agent")
-                {
-                    Console.WriteLine("[+] 클라이언트(Agent) 연결됨");
-                    _agentSocket = ws;
-                    await RelayLoop(ws, () => _viewerSocket);
-                    Console.WriteLine("[-] 클라이언트(Agent) 연결 종료");
+                    if (path == "/ws/agent")
+                    {
+                        Console.WriteLine("[+] 암호화 클라이언트 연결됨");
+                        _agentSocket = ws;
+                        await AgentToViewerLoop(ws);
+                        Console.WriteLine("[-] 클라이언트 연결 종료");
+                    }
+                    else if (path == "/ws/viewer")
+                    {
+                        Console.WriteLine("[+] 관리자 뷰어 연결됨");
+                        _viewerSocket = ws;
+                        await ViewerToAgentLoop(ws);
+                        Console.WriteLine("[-] 관리자 뷰어 연결 종료");
+                    }
                 }
-                else if (path == "/ws/viewer")
+                else if (path == "/download-config")
                 {
-                    Console.WriteLine("[+] 관리자 뷰어 연결됨");
-                    _viewerSocket = ws;
-                    await RelayLoop(ws, () => _agentSocket);
-                    Console.WriteLine("[-] 관리자 뷰어 연결 종료");
+                    // 서버 웹 UI에서 입력받은 값으로 암호화된 config.dat 즉시 생성 및 다운로드
+                    string ip = ctx.Request.QueryString["ip"] ?? "127.0.0.1";
+                    int port = int.Parse(ctx.Request.QueryString["port"] ?? "8080");
+                    string key = ctx.Request.QueryString["key"] ?? _activeSessionKey;
+                    _activeSessionKey = key;
+
+                    byte[] encryptedConfig = CryptoHelper.EncryptConfig(new ClientConfig
+                    {
+                        ServerIp = ip,
+                        ServerPort = port,
+                        SessionKey = key
+                    });
+
+                    ctx.Response.ContentType = "application/octet-stream";
+                    ctx.Response.AddHeader("Content-Disposition", "attachment; filename=\"config.dat\"");
+                    ctx.Response.OutputStream.Write(encryptedConfig, 0, encryptedConfig.Length);
+                    ctx.Response.Close();
+                }
+                else if (path == "/")
+                {
+                    byte[] html = Encoding.UTF8.GetBytes(GetViewerHtml());
+                    ctx.Response.ContentType = "text/html; charset=utf-8";
+                    ctx.Response.OutputStream.Write(html, 0, html.Length);
+                    ctx.Response.Close();
+                }
+                else
+                {
+                    ctx.Response.StatusCode = 404;
+                    ctx.Response.Close();
                 }
             }
-            else if (path == "/")
+            catch { try { ctx.Response.Close(); } catch { } }
+        }
+
+        // 클라이언트로부터 암호화된 JPEG 프레임을 받아 복호화 후 뷰어로 전달
+        static async Task AgentToViewerLoop(WebSocket agentWs)
+        {
+            byte[] buffer = new byte[1024 * 1024];
+            while (agentWs.State == WebSocketState.Open)
             {
-                byte[] html = Encoding.UTF8.GetBytes(GetViewerHtml());
-                ctx.Response.ContentType = "text/html; charset=utf-8";
-                ctx.Response.OutputStream.Write(html, 0, html.Length);
-                ctx.Response.Close();
-            }
-            else
-            {
-                ctx.Response.StatusCode = 404;
-                ctx.Response.Close();
+                using (MemoryStream ms = new MemoryStream())
+                {
+                    WebSocketReceiveResult res;
+                    do
+                    {
+                        res = await agentWs.ReceiveAsync(new ArraySegment<byte>(buffer), CancellationToken.None);
+                        if (res.MessageType == WebSocketMessageType.Close) return;
+                        ms.Write(buffer, 0, res.Count);
+                    } while (!res.EndOfMessage);
+
+                    try
+                    {
+                        byte[] decryptedJpeg = CryptoHelper.DecryptPacket(ms.ToArray(), _activeSessionKey);
+                        if (_viewerSocket != null && _viewerSocket.State == WebSocketState.Open)
+                        {
+                            await _viewerSocket.SendAsync(new ArraySegment<byte>(decryptedJpeg), WebSocketMessageType.Binary, true, CancellationToken.None);
+                        }
+                    }
+                    catch { /* 세션 키가 불일치하는 비인가 패킷 무시 */ }
+                }
             }
         }
 
-        static async Task RelayLoop(WebSocket source, Func<WebSocket> targetSelector)
+        // 뷰어로부터 제어 명령을 받아 AES-256으로 암호화한 뒤 클라이언트로 전송
+        static async Task ViewerToAgentLoop(WebSocket viewerWs)
         {
-            byte[] buffer = new byte[1024 * 512]; // 512KB 버퍼
-            try
+            byte[] buffer = new byte[4096];
+            while (viewerWs.State == WebSocketState.Open)
             {
-                while (source.State == WebSocketState.Open)
-                {
-                    var result = await source.ReceiveAsync(new ArraySegment<byte>(buffer), CancellationToken.None);
-                    if (result.MessageType == WebSocketMessageType.Close) break;
+                var res = await viewerWs.ReceiveAsync(new ArraySegment<byte>(buffer), CancellationToken.None);
+                if (res.MessageType == WebSocketMessageType.Close) break;
 
-                    var target = targetSelector();
-                    if (target != null && target.State == WebSocketState.Open)
-                    {
-                        await target.SendAsync(
-                            new ArraySegment<byte>(buffer, 0, result.Count),
-                            result.MessageType,
-                            result.EndOfMessage,
-                            CancellationToken.None);
-                    }
+                if (_agentSocket != null && _agentSocket.State == WebSocketState.Open)
+                {
+                    byte[] plainCmd = new byte[res.Count];
+                    Array.Copy(buffer, 0, plainCmd, 0, res.Count);
+                    byte[] encryptedCmd = CryptoHelper.EncryptPacket(plainCmd, _activeSessionKey);
+
+                    await _agentSocket.SendAsync(new ArraySegment<byte>(encryptedCmd), WebSocketMessageType.Binary, true, CancellationToken.None);
                 }
             }
-            catch { }
         }
 
         static string GetViewerHtml()
@@ -94,18 +157,26 @@ namespace RemoteServer
 <html>
 <head>
   <meta charset='utf-8'>
-  <title>Central Remote Viewer</title>
+  <title>Encrypted Remote Console</title>
   <style>
-    body { background: #1e1e1e; color: #fff; font-family: sans-serif; text-align: center; margin: 0; padding: 10px; }
-    canvas { border: 1px solid #555; cursor: crosshair; max-width: 100%; }
-    .toolbar { margin-bottom: 10px; }
-    input, button { padding: 6px 10px; font-size: 14px; }
+    body { background: #181818; color: #eee; font-family: sans-serif; text-align: center; margin: 0; padding: 10px; }
+    .panel { background: #252526; padding: 10px; margin-bottom: 10px; border-radius: 6px; display: inline-block; }
+    canvas { border: 1px solid #444; cursor: crosshair; max-width: 100%; display: block; margin: 0 auto; }
+    input, button { padding: 6px 10px; font-size: 13px; margin: 2px; }
   </style>
 </head>
 <body>
-  <div class='toolbar'>
+  <div class='panel'>
+    <strong>[설정 파일 발급]</strong>
+    IP: <input type='text' id='cfgIp' value='127.0.0.1' size='12'>
+    Port: <input type='text' id='cfgPort' value='8080' size='5'>
+    Key: <input type='text' id='cfgKey' value='MySecretSessionKey2026' size='18'>
+    <button onclick='downloadConfig()'>config.dat 생성 및 다운로드</button>
+  </div>
+  <br>
+  <div class='panel'>
     <input type='text' id='txtInput' placeholder='전송할 텍스트...' onkeydown=""if(event.key==='Enter') sendText()"">
-    <button onclick='sendText()'>전송</button>
+    <button onclick='sendText()'>텍스트 전송</button>
     <button onclick=""sendCmd('KEY|13')"">Enter</button>
     <button onclick=""sendCmd('KEY|8')"">Backspace</button>
   </div>
@@ -144,6 +215,13 @@ namespace RemoteServer
     }
 
     function sendCmd(cmd) { ws.send(cmd); }
+
+    function downloadConfig() {
+      const ip = encodeURIComponent(document.getElementById('cfgIp').value);
+      const port = encodeURIComponent(document.getElementById('cfgPort').value);
+      const key = encodeURIComponent(document.getElementById('cfgKey').value);
+      location.href = `/download-config?ip=${ip}&port=${port}&key=${key}`;
+    }
   </script>
 </body>
 </html>";
