@@ -1,0 +1,22 @@
+name: Build .NET Framework 4.8 Solution
+
+on:
+  push:
+    branches: [ main ]
+
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Build Server and Client (net48)
+        run: |
+          dotnet build ./RemoteSolution/RemoteServer/RemoteServer.csproj -c Release -o ./release/Server
+          dotnet build ./RemoteSolution/RemoteClient/RemoteClient.csproj -c Release -o ./release/Client
+
+      - name: Upload Artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: RemoteSolution-net48
+          path: ./release/
