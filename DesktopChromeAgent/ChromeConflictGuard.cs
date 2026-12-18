@@ -14,6 +14,7 @@ namespace DesktopChromeAgent
         private readonly Func<HashSet<int>> _getVirtualProcessIds;
         private readonly Action _onStopVirtualChrome;
         private readonly string _profileDirectoryPath;
+        private readonly HashSet<int> _trackedVirtualPids = new HashSet<int>();
         private bool _isCleaningUp = false;
 
         public ChromeConflictGuard(
@@ -28,12 +29,10 @@ namespace DesktopChromeAgent
             _profileDirectoryPath = profileDirectoryPath;
         }
 
-        // 1. 기본 데스크톱의 chrome.exe 실행 감시 시작
         public void StartMonitoring()
         {
             try
             {
-                // 일반 사용자 권한에서도 작동하는 WMI 프로세스 생성 감시 쿼리 (0.5초 간격)
                 string query = "SELECT * FROM __InstanceCreationEvent WITHIN 0.5 WHERE TargetInstance ISA 'Win32_Process' AND TargetInstance.Name = 'chrome.exe'";
                 _wmiWatcher = new ManagementEventWatcher(new ManagementScope(@"\\.\root\cimv2"), new EventQuery(query));
                 _wmiWatcher.EventArrived += OnChromeProcessStarted;
@@ -41,7 +40,6 @@ namespace DesktopChromeAgent
             }
             catch
             {
-                // WMI 제한 환경 대비 백그라운드 폴링 스레드 폴백
                 Thread pollThread = new Thread(FallbackPollingLoop) { IsBackground = true };
                 pollThread.Start();
             }
@@ -53,23 +51,32 @@ namespace DesktopChromeAgent
             {
                 var target = (ManagementBaseObject)e.NewEvent["TargetInstance"];
                 int newPid = Convert.ToInt32(target["ProcessId"]);
-                EvaluateAndCleanupIfUserLaunch(newPid);
+                int parentPid = Convert.ToInt32(target["ParentProcessId"]);
+                string cmdLine = target["CommandLine"]?.ToString() ?? string.Empty;
+
+                EvaluateProcess(newPid, parentPid, cmdLine);
             }
             catch { }
         }
 
         private void FallbackPollingLoop()
         {
-            var knownPids = new HashSet<int>();
+            var seenPids = new HashSet<int>();
             while (true)
             {
                 try
                 {
-                    foreach (var p in Process.GetProcessesByName("chrome"))
+                    using (var searcher = new ManagementObjectSearcher("SELECT ProcessId, ParentProcessId, CommandLine FROM Win32_Process WHERE Name = 'chrome.exe'"))
                     {
-                        if (knownPids.Add(p.Id))
+                        foreach (ManagementObject obj in searcher.Get())
                         {
-                            EvaluateAndCleanupIfUserLaunch(p.Id);
+                            int pid = Convert.ToInt32(obj["ProcessId"]);
+                            if (seenPids.Add(pid))
+                            {
+                                int ppid = Convert.ToInt32(obj["ParentProcessId"]);
+                                string cmd = obj["CommandLine"]?.ToString() ?? string.Empty;
+                                EvaluateProcess(pid, ppid, cmd);
+                            }
                         }
                     }
                 }
@@ -78,45 +85,51 @@ namespace DesktopChromeAgent
             }
         }
 
-        // 2. 사용자가 기본 데스크톱에서 실행한 Chrome인지 판별 후 가상 Chrome 종료 및 History 삭제
-        private void EvaluateAndCleanupIfUserLaunch(int newPid)
+        private void EvaluateProcess(int newPid, int parentPid, string cmdLine)
         {
             if (_isCleaningUp || !_isVirtualChromeActive()) return;
 
-            var virtualPids = _getVirtualProcessIds();
-            if (virtualPids.Contains(newPid)) return; // 가상 데스크톱 내부 자식 프로세스는 무시
+            // 현재 알려진 가상 데스크톱 루트 PID 동기화
+            foreach (int vpid in _getVirtualProcessIds())
+            {
+                _trackedVirtualPids.Add(vpid);
+            }
 
+            // 1. 이미 등록된 가상 프로세스이거나, 부모가 가상 Chrome 프로세스인 경우 -> 자식 프로세스로 편입 후 무시
+            if (_trackedVirtualPids.Contains(newPid) || _trackedVirtualPids.Contains(parentPid))
+            {
+                _trackedVirtualPids.Add(newPid);
+                return;
+            }
+
+            // 2. 명령줄에 --type= 이 포함된 경우(렌더러/GPU/유틸리티 내부 자식 프로세스) -> 무시
+            if (cmdLine.IndexOf("--type=", StringComparison.OrdinalIgnoreCase) >= 0)
+            {
+                return;
+            }
+
+            // 3. 위 조건에 해당하지 않는 순수 브라우저 메인 프로세스(사용자 실행)일 때만 종료 및 History 삭제
             _isCleaningUp = true;
             try
             {
-                // 가상 데스크톱 Chrome 즉시 종료 (파일 잠금 해제)
                 _onStopVirtualChrome?.Invoke();
-
-                // OS 커널이 SQLite 파일 핸들을 반환할 시간 확보
                 Thread.Sleep(400);
-
-                // 방문 기록(History) 및 연관 인덱스 파일 삭제
                 DeleteChromeHistoryFiles(_profileDirectoryPath);
             }
             finally
             {
+                _trackedVirtualPids.Clear();
                 _isCleaningUp = false;
             }
         }
 
-        // 3. History 및 저널 파일 영구 삭제
         public static void DeleteChromeHistoryFiles(string profileDir)
         {
             if (string.IsNullOrEmpty(profileDir) || !Directory.Exists(profileDir)) return;
 
             string[] historyTargets = {
-                "History",
-                "History-journal",
-                "History-wal",
-                "History-shm",
-                "Visited Links",
-                "Top Sites",
-                "Top Sites-journal"
+                "History", "History-journal", "History-wal", "History-shm",
+                "Visited Links", "Top Sites", "Top Sites-journal"
             };
 
             foreach (string fileName in historyTargets)
@@ -126,16 +139,10 @@ namespace DesktopChromeAgent
                 {
                     try
                     {
-                        if (File.Exists(fullPath))
-                        {
-                            File.Delete(fullPath);
-                        }
+                        if (File.Exists(fullPath)) File.Delete(fullPath);
                         break;
                     }
-                    catch
-                    {
-                        Thread.Sleep(150);
-                    }
+                    catch { Thread.Sleep(150); }
                 }
             }
         }
