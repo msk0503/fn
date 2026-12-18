@@ -305,9 +305,7 @@ namespace DesktopChromeAgent
                 IntPtr target = renderHwnd != IntPtr.Zero ? renderHwnd : _chromeTopHwnd;
                 foreach (char c in text)
                 {
-                    PostMessage(_chromeTopHwnd, WM_CHAR, (IntPtr)c, IntPtr.Zero);
-                    if (target != _chromeTopHwnd)
-                        PostMessage(target, WM_CHAR, (IntPtr)c, IntPtr.Zero);
+                    PostMessage(target, WM_CHAR, (IntPtr)c, IntPtr.Zero);
                     Thread.Sleep(15);
                 }
             }
@@ -326,15 +324,100 @@ namespace DesktopChromeAgent
                 IntPtr lParamDown = (IntPtr)(1 | scanCode);
                 IntPtr lParamUp = (IntPtr)(1 | scanCode | 0xC0000000);
 
-                PostMessage(_chromeTopHwnd, WM_KEYDOWN, (IntPtr)vkCode, lParamDown);
-                if (target != _chromeTopHwnd)
-                    PostMessage(target, WM_KEYDOWN, (IntPtr)vkCode, lParamDown);
+                PostMessage(target, WM_KEYDOWN, (IntPtr)vkCode, lParamDown);
                 Thread.Sleep(20);
-                PostMessage(_chromeTopHwnd, WM_KEYUP, (IntPtr)vkCode, lParamUp);
-                if (target != _chromeTopHwnd)
-                    PostMessage(target, WM_KEYUP, (IntPtr)vkCode, lParamUp);
+                PostMessage(target, WM_KEYUP, (IntPtr)vkCode, lParamUp);
             }
             finally { SetThreadDesktop(_hOriginalDesktop); }
+        }
+
+        public void SendPasteText(string text)
+        {
+            if (!IsActive || string.IsNullOrEmpty(text)) return;
+            Thread sta = new Thread(() => { try { System.Windows.Forms.Clipboard.SetText(text); } catch { } });
+            sta.SetApartmentState(ApartmentState.STA);
+            sta.Start();
+            sta.Join();
+
+            SetThreadDesktop(_hDesktop);
+            try
+            {
+                IntPtr renderHwnd = FindDeepRenderWidget();
+                IntPtr target = renderHwnd != IntPtr.Zero ? renderHwnd : _chromeTopHwnd;
+                PostMessage(target, WM_KEYDOWN, (IntPtr)VK_CONTROL, (IntPtr)(1 | (0x1D << 16)));
+                Thread.Sleep(20);
+                PostMessage(target, WM_KEYDOWN, (IntPtr)VK_V, (IntPtr)(1 | (0x2F << 16)));
+                Thread.Sleep(25);
+                PostMessage(target, WM_KEYUP, (IntPtr)VK_V, (IntPtr)(1 | (0x2F << 16) | 0xC0000000));
+                Thread.Sleep(20);
+                PostMessage(target, WM_KEYUP, (IntPtr)VK_CONTROL, (IntPtr)(1 | (0x1D << 16) | 0xC0000000));
+            }
+            finally { SetThreadDesktop(_hOriginalDesktop); }
+        }
+
+        public void SendWheel(int delta, int x = 640, int y = 400)
+        {
+            if (!IsActive) return;
+            SetThreadDesktop(_hDesktop);
+            try
+            {
+                IntPtr renderHwnd = FindDeepRenderWidget();
+                IntPtr target = renderHwnd != IntPtr.Zero ? renderHwnd : _chromeTopHwnd;
+                POINT pt = new POINT { X = x, Y = y };
+                ClientToScreen(_chromeTopHwnd, ref pt);
+                IntPtr lParam = (IntPtr)((pt.Y << 16) | (pt.X & 0xFFFF));
+                IntPtr wParam = (IntPtr)((delta << 16) & 0xFFFF0000);
+                PostMessage(target, WM_MOUSEWHEEL, wParam, lParam);
+            }
+            finally { SetThreadDesktop(_hOriginalDesktop); }
+        }
+
+        public void SendDrag(int x1, int y1, int x2, int y2)
+        {
+            if (!IsActive) return;
+            SetThreadDesktop(_hDesktop);
+            try
+            {
+                IntPtr renderHwnd = FindDeepRenderWidget();
+                IntPtr target = (y1 < 85 || renderHwnd == IntPtr.Zero) ? _chromeTopHwnd : renderHwnd;
+                POINT p1 = new POINT { X = x1, Y = y1 }, p2 = new POINT { X = x2, Y = y2 };
+                if (target != _chromeTopHwnd) { ClientToScreen(_chromeTopHwnd, ref p1); ScreenToClient(target, ref p1); ClientToScreen(_chromeTopHwnd, ref p2); ScreenToClient(target, ref p2); }
+                IntPtr lp1 = (IntPtr)((p1.Y << 16) | (p1.X & 0xFFFF));
+                IntPtr lp2 = (IntPtr)((p2.Y << 16) | (p2.X & 0xFFFF));
+                PostMessage(target, WM_LBUTTONDOWN, (IntPtr)1, lp1);
+                Thread.Sleep(25);
+                PostMessage(target, WM_MOUSEMOVE, (IntPtr)1, lp2);
+                Thread.Sleep(25);
+                PostMessage(target, WM_LBUTTONUP, IntPtr.Zero, lp2);
+            }
+            finally { SetThreadDesktop(_hOriginalDesktop); }
+        }
+
+        public string CopySelectedText()
+        {
+            if (!IsActive) return string.Empty;
+            SetThreadDesktop(_hDesktop);
+            try
+            {
+                IntPtr renderHwnd = FindDeepRenderWidget();
+                IntPtr target = renderHwnd != IntPtr.Zero ? renderHwnd : _chromeTopHwnd;
+                PostMessage(target, WM_KEYDOWN, (IntPtr)VK_CONTROL, (IntPtr)(1 | (0x1D << 16)));
+                Thread.Sleep(20);
+                PostMessage(target, WM_KEYDOWN, (IntPtr)0x43, (IntPtr)(1 | (0x2E << 16)));
+                Thread.Sleep(25);
+                PostMessage(target, WM_KEYUP, (IntPtr)0x43, (IntPtr)(1 | (0x2E << 16) | 0xC0000000));
+                Thread.Sleep(20);
+                PostMessage(target, WM_KEYUP, (IntPtr)VK_CONTROL, (IntPtr)(1 | (0x1D << 16) | 0xC0000000));
+            }
+            finally { SetThreadDesktop(_hOriginalDesktop); }
+
+            Thread.Sleep(100);
+            string result = string.Empty;
+            Thread sta = new Thread(() => { try { if (System.Windows.Forms.Clipboard.ContainsText()) result = System.Windows.Forms.Clipboard.GetText(); } catch { } });
+            sta.SetApartmentState(ApartmentState.STA);
+            sta.Start();
+            sta.Join();
+            return result;
         }
 
         private IntPtr FindDeepRenderWidget()

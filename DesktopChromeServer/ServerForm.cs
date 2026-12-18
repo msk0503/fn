@@ -67,7 +67,11 @@ namespace DesktopChromeServer
 
             topPanel.Controls.AddRange(new Control[] { lblP, txtPort, btnStartServer, lblConnBadge, lblChromeBadge, lblU, txtUrl, btnLaunch, btnCloseClean, chkAutoStream, lblStatus, lblT, txtSendText, btnSendText, btnEnter, btnBackspace, btnDisconnectExit });
 
-            picScreen = new PictureBox { Dock = DockStyle.Fill, BackColor = Color.Black, SizeMode = PictureBoxSizeMode.Normal };
+            KeyPreview = true;
+            KeyPress += ServerForm_KeyPress;
+            KeyDown += ServerForm_KeyDown;
+
+            picScreen = new PictureBox { Dock = DockStyle.Fill, BackColor = Color.Black, SizeMode = PictureBoxSizeMode.StretchImage };
             picScreen.MouseClick += PicScreen_MouseClick;
 
             Controls.Add(picScreen);
@@ -205,7 +209,39 @@ namespace DesktopChromeServer
             }) { IsBackground = true }.Start();
         }
 
-        private void PicScreen_MouseClick(object sender, MouseEventArgs e) { if (e.Button == MouseButtons.Left) SendCommandAsync($"CLICK|{e.X}|{e.Y}"); }
+        private void PicScreen_MouseClick(object sender, MouseEventArgs e)
+        {
+            ActiveControl = null; // 상단 텍스트박스 포커스 해제 (직접 키보드 입력 모드 활성화)
+            if (e.Button == MouseButtons.Left && picScreen.Image != null && picScreen.Width > 0 && picScreen.Height > 0)
+            {
+                int realX = (int)((double)e.X * picScreen.Image.Width / picScreen.Width);
+                int realY = (int)((double)e.Y * picScreen.Image.Height / picScreen.Height);
+                SendCommandAsync($"CLICK|{realX}|{realY}");
+            }
+        }
+
+        private void ServerForm_KeyPress(object sender, KeyPressEventArgs e)
+        {
+            if (ActiveControl is TextBox || !_isServerRunning || _stream == null) return;
+            if (!char.IsControl(e.KeyChar) && e.KeyChar != (char)124) // 파이프(|) 구분자 제외
+            {
+                SendCommandAsync($"TEXT|{e.KeyChar}");
+                e.Handled = true;
+            }
+        }
+
+        private void ServerForm_KeyDown(object sender, KeyEventArgs e)
+        {
+            if (ActiveControl is TextBox || !_isServerRunning || _stream == null) return;
+            int vk = (int)e.KeyCode;
+            // Backspace(8), Tab(9), Enter(13), Escape(27), 방향키(37~40), Delete(46)
+            if (vk == 8 || vk == 9 || vk == 13 || vk == 27 || (vk >= 37 && vk <= 40) || vk == 46)
+            {
+                SendCommandAsync($"KEY|{vk}");
+                e.Handled = true;
+                e.SuppressKeyPress = true;
+            }
+        }
 
         private string ReadLineFromStream(NetworkStream ns)
         {

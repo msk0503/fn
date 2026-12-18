@@ -90,6 +90,31 @@ namespace DesktopChromeAgent
                                             }
                                             break;
 
+                                        case "DRAG":
+                                            if (parts.Length >= 5 && int.TryParse(parts[1], out int x1) && int.TryParse(parts[2], out int y1) && int.TryParse(parts[3], out int x2) && int.TryParse(parts[4], out int y2))
+                                            { engine.SendDrag(x1, y1, x2, y2); SendLine(writer, "OK|DRAG"); }
+                                            break;
+
+                                        case "COPY":
+                                            string copied = engine.CopySelectedText();
+                                            string b64 = Convert.ToBase64String(Encoding.UTF8.GetBytes(copied ?? ""));
+                                            SendLine(writer, $"CLIP|{b64}");
+                                            break;
+
+                                        case "PASTE":
+                                            if (parts.Length >= 2) { engine.SendPasteText(parts[1]); SendLine(writer, "OK|PASTE"); }
+                                            break;
+
+                                        case "WHEEL":
+                                            if (parts.Length >= 2 && int.TryParse(parts[1], out int delta))
+                                            {
+                                                int wx = parts.Length >= 3 && int.TryParse(parts[2], out int px) ? px : 640;
+                                                int wy = parts.Length >= 4 && int.TryParse(parts[3], out int py) ? py : 400;
+                                                engine.SendWheel(delta, wx, wy);
+                                                SendLine(writer, "OK|WHEEL");
+                                            }
+                                            break;
+
                                         case "KEY":
                                             if (parts.Length >= 2 && int.TryParse(parts[1], out int vk))
                                             {
