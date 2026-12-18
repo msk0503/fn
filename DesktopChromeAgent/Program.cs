@@ -3,17 +3,20 @@ using System.IO;
 using System.Net.Sockets;
 using System.Text;
 using System.Threading;
+using System.Runtime.InteropServices;
 
 namespace DesktopChromeAgent
 {
     internal static class Program
     {
+        [DllImport("user32.dll")] private static extern bool SetProcessDPIAware();
         private static string ServerIp = "127.0.0.1";
         private static int ServerPort = 9000;
 
         [STAThread]
         static void Main(string[] args)
         {
+            try { SetProcessDPIAware(); } catch { }
             if (args.Length >= 1 && !string.IsNullOrWhiteSpace(args[0])) ServerIp = args[0].Trim();
             if (args.Length >= 2 && int.TryParse(args[1], out int parsedPort)) ServerPort = parsedPort;
 

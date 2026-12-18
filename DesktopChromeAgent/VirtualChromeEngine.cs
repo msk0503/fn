@@ -98,6 +98,7 @@ namespace DesktopChromeAgent
 
         private const uint GENERIC_ALL = 0x10000000;
         private const uint PW_RENDERFULLCONTENT = 0x00000002;
+        [DllImport("user32.dll")] private static extern bool SetWindowPos(IntPtr hWnd, IntPtr hWndInsertAfter, int X, int Y, int cx, int cy, uint uFlags);
         private const uint WM_CLOSE = 0x0010;
         private const uint WM_LBUTTONDOWN = 0x0201;
         private const uint WM_LBUTTONUP = 0x0202;
@@ -170,6 +171,9 @@ namespace DesktopChromeAgent
                     if (found != IntPtr.Zero)
                     {
                         _chromeTopHwnd = found;
+                        SetThreadDesktop(_hDesktop);
+                        try { SetWindowPos(_chromeTopHwnd, IntPtr.Zero, 0, 0, 1280, 800, 0x0004 | 0x0040); }
+                        finally { SetThreadDesktop(_hOriginalDesktop); }
                         return true;
                     }
                 }
