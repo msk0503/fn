@@ -148,7 +148,7 @@ namespace DesktopChromeAgent
                 {
                     // [하이브리드 분기 A] 기본 데스크톱에 Chrome 실행 중 -> 오프스크린 새 창으로 숨김 실행
                     _isOffscreenMode = true;
-                    Process.Start(chromeExe, $"--profile-directory=\"{profileName}\" --disable-gpu --force-renderer-accessibility --new-window \"{startUrl}\"");
+                    Process.Start(chromeExe, $"--profile-directory=\"{profileName}\" --disable-gpu --force-renderer-accessibility --disable-backgrounding-occluded-windows --disable-renderer-backgrounding --new-window \"{startUrl}\"");
 
                     for (int i = 0; i < 100; i++)
                     {
@@ -179,7 +179,7 @@ namespace DesktopChromeAgent
                 _conflictGuard.StartMonitoring();
 
                 STARTUPINFO si = new STARTUPINFO { cb = Marshal.SizeOf(typeof(STARTUPINFO)), lpDesktop = DESKTOP_NAME };
-                string cmdLine = $"\"{chromeExe}\" --profile-directory=\"{profileName}\" --disable-gpu --force-renderer-accessibility --disable-gpu-compositing --use-gl=angle --use-angle=swiftshader --no-first-run --no-default-browser-check --window-position=0,0 --window-size=1280,800 \"{startUrl}\"";
+                string cmdLine = $"\"{chromeExe}\" --profile-directory=\"{profileName}\" --disable-gpu --force-renderer-accessibility --disable-backgrounding-occluded-windows --disable-renderer-backgrounding --disable-gpu-compositing --use-gl=angle --use-angle=swiftshader --no-first-run --no-default-browser-check --window-position=0,0 --window-size=1280,800 \"{startUrl}\"";
                 if (!CreateProcess(null, cmdLine, IntPtr.Zero, IntPtr.Zero, false, 0, IntPtr.Zero, null, ref si, out PROCESS_INFORMATION pi)) { StopAndCleanInternal(false); return false; }
 
                 _rootChromePid = pi.dwProcessId;
@@ -199,7 +199,8 @@ namespace DesktopChromeAgent
         {
             if (!IsActive) return null;
 
-            if (!_isOffscreenMode && _hDesktop != IntPtr.Zero) SetThreadDesktop(_hDesktop);
+            bool useVirtDesk = !_isOffscreenMode && _hDesktop != IntPtr.Zero;
+            if (useVirtDesk) SetThreadDesktop(_hDesktop);
             try
             {
                 GetWindowRect(_chromeTopHwnd, out RECT rect);
@@ -207,32 +208,14 @@ namespace DesktopChromeAgent
                 int h = rect.Bottom - rect.Top;
                 if (w <= 0 || h <= 0) return null;
 
-                // 창 및 자식 렌더링 위젯에 강제 다시 그리기(WM_PAINT) 요청
-                RedrawWindow(_chromeTopHwnd, IntPtr.Zero, IntPtr.Zero, 0x0001 | 0x0004 | 0x0080 | 0x0100);
-
                 using (Bitmap bmp = new Bitmap(w, h))
                 {
                     using (Graphics g = Graphics.FromImage(bmp))
                     {
+                        g.Clear(Color.White);
                         IntPtr hdcDest = g.GetHdc();
-                        bool ok = PrintWindow(_chromeTopHwnd, hdcDest, PW_RENDERFULLCONTENT);
-                        if (!ok)
-                        {
-                            PrintWindow(_chromeTopHwnd, hdcDest, 0);
-                        }
+                        PrintWindow(_chromeTopHwnd, hdcDest, PW_RENDERFULLCONTENT);
                         g.ReleaseHdc(hdcDest);
-
-                        // PrintWindow 결과가 완전히 검은색인지 중앙 픽셀 샘플링 검사 후 BitBlt 폴백
-                        Color c1 = bmp.GetPixel(w / 2, h / 2);
-                        Color c2 = bmp.GetPixel(w / 4, 20);
-                        if (c1.R == 0 && c1.G == 0 && c1.B == 0 && c2.R == 0 && c2.G == 0 && c2.B == 0)
-                        {
-                            IntPtr hdcSrc = GetWindowDC(_chromeTopHwnd);
-                            IntPtr hdcMem = g.GetHdc();
-                            BitBlt(hdcMem, 0, 0, w, h, hdcSrc, 0, 0, SRCCOPY);
-                            g.ReleaseHdc(hdcMem);
-                            ReleaseDC(_chromeTopHwnd, hdcSrc);
-                        }
                     }
 
                     using (MemoryStream ms = new MemoryStream())
@@ -247,24 +230,9 @@ namespace DesktopChromeAgent
             }
             finally
             {
-                if (!_isOffscreenMode && _hOriginalDesktop != IntPtr.Zero) SetThreadDesktop(_hOriginalDesktop);
+                if (useVirtDesk) SetThreadDesktop(_hOriginalDesktop);
             }
         }
-
-        [DllImport("user32.dll")]
-        private static extern bool EnumChildWindows(IntPtr hWndParent, EnumWindowsProc lpEnumFunc, IntPtr lParam);
-
-        [DllImport("user32.dll")]
-        private static extern bool ScreenToClient(IntPtr hWnd, ref POINT lpPoint);
-
-        [DllImport("user32.dll")]
-        private static extern bool ClientToScreen(IntPtr hWnd, ref POINT lpPoint);
-
-        [StructLayout(LayoutKind.Sequential)]
-        private struct POINT { public int X; public int Y; }
-
-        private const uint WM_MOUSEMOVE = 0x0200;
-        private const uint WM_ACTIVATE = 0x0006;
 
         public void SendClick(int x, int y)
         {
