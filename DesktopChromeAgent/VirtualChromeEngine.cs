@@ -1,3 +1,4 @@
+using System.Windows.Automation;
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
@@ -150,7 +151,7 @@ namespace DesktopChromeAgent
                 si.cb = Marshal.SizeOf(si);
                 si.lpDesktop = DESKTOP_NAME;
 
-                string cmdLine = $"\"{chromeExe}\" --profile-directory=\"{profileName}\" --disable-gpu --disable-gpu-compositing --disable-software-rasterizer=false --use-gl=angle --use-angle=swiftshader --no-first-run --no-default-browser-check --window-position=0,0 --window-size=1280,800 \"{startUrl}\"";
+                string cmdLine = $"\"{chromeExe}\" --profile-directory=\"{profileName}\" --disable-gpu --force-renderer-accessibility --disable-gpu --force-renderer-accessibility-compositing --disable-software-rasterizer=false --use-gl=angle --use-angle=swiftshader --no-first-run --no-default-browser-check --window-position=0,0 --window-size=1280,800 \"{startUrl}\"";
                 if (!CreateProcess(null, cmdLine, IntPtr.Zero, IntPtr.Zero, false, 0, IntPtr.Zero, null, ref si, out PROCESS_INFORMATION pi))
                 {
                     StopAndCleanInternal(deleteHistory: false);
@@ -369,13 +370,30 @@ namespace DesktopChromeAgent
         public string CopyAllPageText()
         {
             if (!IsActive) return string.Empty;
-            SendClick(640, 400); // 웹페이지 본문 중앙 클릭으로 포커스 확보
-            Thread.Sleep(100);
+            string extracted = string.Empty;
             SetThreadDesktop(_hDesktop);
-            try { SendCtrlCombo(0x41); } // Ctrl + A
+            try
+            {
+                IntPtr renderHwnd = FindDeepRenderWidget();
+                IntPtr target = renderHwnd != IntPtr.Zero ? renderHwnd : _chromeTopHwnd;
+                AutomationElement root = AutomationElement.FromHandle(target);
+                if (root != null)
+                {
+                    if (root.TryGetCurrentPattern(TextPattern.Pattern, out object patObj) && patObj is TextPattern tp)
+                    {
+                        extracted = tp.DocumentRange.GetText(-1);
+                    }
+                    else
+                    {
+                        var doc = root.FindFirst(TreeScope.Descendants, new PropertyCondition(AutomationElement.ControlTypeProperty, ControlType.Document));
+                        if (doc != null && doc.TryGetCurrentPattern(TextPattern.Pattern, out object docPat) && docPat is TextPattern docTp)
+                            extracted = docTp.DocumentRange.GetText(-1);
+                    }
+                }
+            }
+            catch { }
             finally { SetThreadDesktop(_hOriginalDesktop); }
-            Thread.Sleep(150);
-            return CopySelectedText();
+            return extracted ?? string.Empty;
         }
 
         public string CopySelectedText()
