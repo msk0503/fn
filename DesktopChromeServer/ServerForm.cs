@@ -12,7 +12,7 @@ namespace DesktopChromeServer
     public class ServerForm : Form
     {
         private TextBox txtPort, txtUrl, txtSendText;
-        private Button btnStartServer, btnLaunch, btnCloseClean, btnSendText, btnEnter, btnBackspace;
+        private Button btnStartServer, btnLaunch, btnCloseClean, btnDisconnect, btnSendText, btnEnter, btnBackspace;
         private CheckBox chkAutoStream;
         private Label lblStatus;
         private PictureBox picScreen;
@@ -59,9 +59,19 @@ namespace DesktopChromeServer
             btnBackspace = new Button { Text = "Backspace", Left = 558, Top = 45, Width = 85, Enabled = false };
             btnBackspace.Click += (s, e) => SendCommandAndReadText("KEY|8");
 
+            btnDisconnect = new Button { Text = "클라이언트 연결 해제", Left = 655, Top = 45, Width = 145, Enabled = false, BackColor = Color.MistyRose };
+            btnDisconnect.Click += (s, e) =>
+            {
+                SendCommandAndReadText("DISCONNECT");
+                Thread.Sleep(200);
+                lock (_netLock) { _connectedClient?.Close(); _stream = null; }
+                SetControlsEnabled(false);
+                lblStatus.Text = "상태: 클라이언트 연결 해제됨";
+            };
+
             topPanel.Controls.AddRange(new Control[] {
                 lblP, txtPort, btnStartServer, lblU, txtUrl, btnLaunch, btnCloseClean, chkAutoStream, lblStatus,
-                lblT, txtSendText, btnSendText, btnEnter, btnBackspace
+                lblT, txtSendText, btnSendText, btnEnter, btnBackspace, btnDisconnect
             });
 
             picScreen = new PictureBox
@@ -227,6 +237,7 @@ namespace DesktopChromeServer
             btnSendText.Enabled = enabled;
             btnEnter.Enabled = enabled;
             btnBackspace.Enabled = enabled;
+            btnDisconnect.Enabled = enabled;
             if (!enabled) chkAutoStream.Checked = false;
         }
     }

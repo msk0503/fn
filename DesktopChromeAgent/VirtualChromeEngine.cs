@@ -216,34 +216,109 @@ namespace DesktopChromeAgent
             }
         }
 
+        [DllImport("user32.dll")]
+        private static extern bool EnumChildWindows(IntPtr hWndParent, EnumWindowsProc lpEnumFunc, IntPtr lParam);
+
+        [DllImport("user32.dll")]
+        private static extern bool ScreenToClient(IntPtr hWnd, ref POINT lpPoint);
+
+        [DllImport("user32.dll")]
+        private static extern bool ClientToScreen(IntPtr hWnd, ref POINT lpPoint);
+
+        [StructLayout(LayoutKind.Sequential)]
+        private struct POINT { public int X; public int Y; }
+
+        private const uint WM_MOUSEMOVE = 0x0200;
+        private const uint WM_ACTIVATE = 0x0006;
+
         public void SendClick(int x, int y)
         {
-            IntPtr target = GetRenderWidget();
-            if (target == IntPtr.Zero) return;
-            IntPtr lParam = (IntPtr)((y << 16) | (x & 0xFFFF));
-            PostMessage(target, WM_LBUTTONDOWN, (IntPtr)1, lParam);
-            Thread.Sleep(25);
-            PostMessage(target, WM_LBUTTONUP, IntPtr.Zero, lParam);
+            if (!IsActive) return;
+            SetThreadDesktop(_hDesktop);
+            try
+            {
+                IntPtr renderHwnd = FindDeepRenderWidget();
+                IntPtr target = (y < 85 || renderHwnd == IntPtr.Zero) ? _chromeTopHwnd : renderHwnd;
+
+                int targetX = x;
+                int targetY = y;
+                if (target != _chromeTopHwnd)
+                {
+                    POINT pt = new POINT { X = x, Y = y };
+                    ClientToScreen(_chromeTopHwnd, ref pt);
+                    ScreenToClient(target, ref pt);
+                    targetX = pt.X;
+                    targetY = pt.Y;
+                }
+
+                IntPtr lParam = (IntPtr)((targetY << 16) | (targetX & 0xFFFF));
+                PostMessage(_chromeTopHwnd, WM_ACTIVATE, (IntPtr)1, IntPtr.Zero);
+                PostMessage(target, WM_MOUSEMOVE, IntPtr.Zero, lParam);
+                Thread.Sleep(20);
+                PostMessage(target, WM_LBUTTONDOWN, (IntPtr)1, lParam);
+                Thread.Sleep(30);
+                PostMessage(target, WM_LBUTTONUP, IntPtr.Zero, lParam);
+            }
+            finally { SetThreadDesktop(_hOriginalDesktop); }
         }
 
         public void SendText(string text)
         {
-            IntPtr target = GetRenderWidget();
-            if (target == IntPtr.Zero) return;
-            foreach (char c in text)
+            if (!IsActive) return;
+            SetThreadDesktop(_hDesktop);
+            try
             {
-                PostMessage(target, WM_CHAR, (IntPtr)c, IntPtr.Zero);
-                Thread.Sleep(15);
+                IntPtr renderHwnd = FindDeepRenderWidget();
+                IntPtr target = renderHwnd != IntPtr.Zero ? renderHwnd : _chromeTopHwnd;
+                foreach (char c in text)
+                {
+                    PostMessage(_chromeTopHwnd, WM_CHAR, (IntPtr)c, IntPtr.Zero);
+                    if (target != _chromeTopHwnd)
+                        PostMessage(target, WM_CHAR, (IntPtr)c, IntPtr.Zero);
+                    Thread.Sleep(15);
+                }
             }
+            finally { SetThreadDesktop(_hOriginalDesktop); }
         }
 
         public void SendKey(int vkCode)
         {
-            IntPtr target = GetRenderWidget();
-            if (target == IntPtr.Zero) return;
-            PostMessage(target, WM_KEYDOWN, (IntPtr)vkCode, IntPtr.Zero);
-            Thread.Sleep(20);
-            PostMessage(target, WM_KEYUP, (IntPtr)vkCode, IntPtr.Zero);
+            if (!IsActive) return;
+            SetThreadDesktop(_hDesktop);
+            try
+            {
+                IntPtr renderHwnd = FindDeepRenderWidget();
+                IntPtr target = renderHwnd != IntPtr.Zero ? renderHwnd : _chromeTopHwnd;
+                uint scanCode = (uint)vkCode << 16;
+                IntPtr lParamDown = (IntPtr)(1 | scanCode);
+                IntPtr lParamUp = (IntPtr)(1 | scanCode | 0xC0000000);
+
+                PostMessage(_chromeTopHwnd, WM_KEYDOWN, (IntPtr)vkCode, lParamDown);
+                if (target != _chromeTopHwnd)
+                    PostMessage(target, WM_KEYDOWN, (IntPtr)vkCode, lParamDown);
+                Thread.Sleep(20);
+                PostMessage(_chromeTopHwnd, WM_KEYUP, (IntPtr)vkCode, lParamUp);
+                if (target != _chromeTopHwnd)
+                    PostMessage(target, WM_KEYUP, (IntPtr)vkCode, lParamUp);
+            }
+            finally { SetThreadDesktop(_hOriginalDesktop); }
+        }
+
+        private IntPtr FindDeepRenderWidget()
+        {
+            IntPtr found = IntPtr.Zero;
+            EnumChildWindows(_chromeTopHwnd, (hWnd, lParam) =>
+            {
+                StringBuilder sb = new StringBuilder(256);
+                GetClassName(hWnd, sb, sb.Capacity);
+                if (sb.ToString() == "Chrome_RenderWidgetHostHWND")
+                {
+                    found = hWnd;
+                    return false;
+                }
+                return true;
+            }, IntPtr.Zero);
+            return found;
         }
 
         public void StopAndDeleteHistory()

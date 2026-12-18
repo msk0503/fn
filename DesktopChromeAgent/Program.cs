@@ -114,6 +114,18 @@ namespace DesktopChromeAgent
                                         case "PING":
                                             SendLine(writer, engine.IsActive ? "PONG|ACTIVE" : "PONG|IDLE");
                                             break;
+
+                                        case "DISCONNECT":
+                                            engine.StopAndDeleteHistory();
+                                            SendLine(writer, "OK|DISCONNECTED");
+                                            client.Close();
+                                            break;
+
+                                        case "EXIT":
+                                            engine.StopAndDeleteHistory();
+                                            SendLine(writer, "OK|AGENT_EXIT");
+                                            Environment.Exit(0);
+                                            break;
                                     }
                                 }
                             }
