@@ -400,6 +400,29 @@ namespace DesktopChromeAgent
             finally { SetThreadDesktop(_hOriginalDesktop); }
         }
 
+        public string CopyAllPageText()
+        {
+            if (!IsActive) return string.Empty;
+            SetThreadDesktop(_hDesktop);
+            try
+            {
+                IntPtr renderHwnd = FindDeepRenderWidget();
+                IntPtr target = renderHwnd != IntPtr.Zero ? renderHwnd : _chromeTopHwnd;
+                // Ctrl + A (전체 선택)
+                PostMessage(target, WM_KEYDOWN, (IntPtr)VK_CONTROL, (IntPtr)(1 | (0x1D << 16)));
+                Thread.Sleep(20);
+                PostMessage(target, WM_KEYDOWN, (IntPtr)0x41, (IntPtr)(1 | (0x1E << 16)));
+                Thread.Sleep(25);
+                PostMessage(target, WM_KEYUP, (IntPtr)0x41, (IntPtr)(1 | (0x1E << 16) | 0xC0000000));
+                Thread.Sleep(20);
+                PostMessage(target, WM_KEYUP, (IntPtr)VK_CONTROL, (IntPtr)(1 | (0x1D << 16) | 0xC0000000));
+            }
+            finally { SetThreadDesktop(_hOriginalDesktop); }
+
+            Thread.Sleep(150);
+            return CopySelectedText();
+        }
+
         public string CopySelectedText()
         {
             if (!IsActive) return string.Empty;
