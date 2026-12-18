@@ -216,7 +216,7 @@ namespace DesktopChromeServer
                             {
                                 string txt = Encoding.UTF8.GetString(Convert.FromBase64String(resp.Substring(5)));
                                 if (!string.IsNullOrEmpty(txt)) Clipboard.SetText(txt);
-                                txtStatus.Text = string.IsNullOrEmpty(txt) ? "로그: 선택된 텍스트 없음" : $"복사됨({txt.Length}자): {txt.Replace("\r", "").Replace("\n", " ")}";
+                                lblStatus.Text = string.IsNullOrEmpty(txt) ? "로그: 선택된 텍스트 없음" : $"복사됨({txt.Length}자): {txt.Replace("\r", "").Replace("\n", " ")}";
                             }
                             else if (resp.Contains("OK|CLOSED")) { lblChromeBadge.Text = "[Chrome: 종료됨]"; lblChromeBadge.ForeColor = Color.Crimson; lblStatus.Text = "로그: 창 끄기 및 History 삭제 완료"; }
                             else { lblStatus.Text = $"로그: {resp}"; }
