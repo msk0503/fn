@@ -16,6 +16,8 @@ namespace DesktopChromeServer
         private CheckBox chkAutoStream;
         private Label lblConnBadge, lblChromeBadge, lblStatus;
         private PictureBox picScreen;
+        private Point _dragStart = Point.Empty;
+        private bool _isDragging = false;
 
         private TcpListener _listener;
         private TcpClient _connectedClient;
@@ -72,7 +74,17 @@ namespace DesktopChromeServer
             KeyDown += ServerForm_KeyDown;
 
             picScreen = new PictureBox { Dock = DockStyle.Fill, BackColor = Color.Black, SizeMode = PictureBoxSizeMode.StretchImage };
-            picScreen.MouseClick += PicScreen_MouseClick;
+            picScreen.MouseDown += (s, e) => { ActiveControl = null; if (e.Button == MouseButtons.Left) { _dragStart = e.Location; _isDragging = true; } };
+            picScreen.MouseUp += (s, e) => {
+                if (!_isDragging || e.Button != MouseButtons.Left || picScreen.Image == null) return;
+                _isDragging = false;
+                int x1 = (int)((double)_dragStart.X * picScreen.Image.Width / picScreen.Width);
+                int y1 = (int)((double)_dragStart.Y * picScreen.Image.Height / picScreen.Height);
+                int x2 = (int)((double)e.X * picScreen.Image.Width / picScreen.Width);
+                int y2 = (int)((double)e.Y * picScreen.Image.Height / picScreen.Height);
+                if (Math.Abs(x2 - x1) > 6 || Math.Abs(y2 - y1) > 6) SendCommandAsync($"DRAG|{x1}|{y1}|{x2}|{y2}");
+                else SendCommandAsync($"CLICK|{x2}|{y2}");
+            };
 
             Controls.Add(picScreen);
             Controls.Add(topPanel);
@@ -200,6 +212,12 @@ namespace DesktopChromeServer
                         {
                             if (resp.Contains("OK|LAUNCHED")) { lblChromeBadge.Text = "[Chrome: 실행됨]"; lblChromeBadge.ForeColor = Color.ForestGreen; lblStatus.Text = "로그: 가상 Chrome 실행됨"; }
                             else if (resp.Contains("ERR|USER_CHROME")) { lblChromeBadge.Text = "[Chrome: 차단됨]"; lblChromeBadge.ForeColor = Color.DarkOrange; lblStatus.Text = "로그: 사용자 Chrome 실행 중이라 보류됨"; }
+                            else if (resp.StartsWith("CLIP|"))
+                            {
+                                string txt = Encoding.UTF8.GetString(Convert.FromBase64String(resp.Substring(5)));
+                                if (!string.IsNullOrEmpty(txt)) Clipboard.SetText(txt);
+                                txtStatus.Text = string.IsNullOrEmpty(txt) ? "로그: 선택된 텍스트 없음" : $"복사됨({txt.Length}자): {txt.Replace("\r", "").Replace("\n", " ")}";
+                            }
                             else if (resp.Contains("OK|CLOSED")) { lblChromeBadge.Text = "[Chrome: 종료됨]"; lblChromeBadge.ForeColor = Color.Crimson; lblStatus.Text = "로그: 창 끄기 및 History 삭제 완료"; }
                             else { lblStatus.Text = $"로그: {resp}"; }
                         });
