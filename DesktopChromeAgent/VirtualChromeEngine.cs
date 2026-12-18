@@ -145,7 +145,7 @@ namespace DesktopChromeAgent
                 si.cb = Marshal.SizeOf(si);
                 si.lpDesktop = DESKTOP_NAME;
 
-                string cmdLine = $"\"{chromeExe}\" --profile-directory=\"{profileName}\" --disable-gpu --no-first-run --no-default-browser-check --window-position=0,0 --window-size=1280,800 \"{startUrl}\"";
+                string cmdLine = $"\"{chromeExe}\" --profile-directory=\"{profileName}\" --disable-gpu --disable-gpu-compositing --disable-software-rasterizer=false --use-gl=angle --use-angle=swiftshader --no-first-run --no-default-browser-check --window-position=0,0 --window-size=1280,800 \"{startUrl}\"";
                 if (!CreateProcess(null, cmdLine, IntPtr.Zero, IntPtr.Zero, false, 0, IntPtr.Zero, null, ref si, out PROCESS_INFORMATION pi))
                 {
                     StopAndCleanInternal(deleteHistory: false);
@@ -179,6 +179,20 @@ namespace DesktopChromeAgent
             }
         }
 
+        [DllImport("user32.dll")]
+        private static extern bool RedrawWindow(IntPtr hWnd, IntPtr lprcUpdate, IntPtr hrgnUpdate, uint flags);
+
+        [DllImport("user32.dll")]
+        private static extern IntPtr GetWindowDC(IntPtr hWnd);
+
+        [DllImport("user32.dll")]
+        private static extern int ReleaseDC(IntPtr hWnd, IntPtr hDC);
+
+        [DllImport("gdi32.dll")]
+        private static extern bool BitBlt(IntPtr hdcDest, int xDest, int yDest, int wDest, int hDest, IntPtr hdcSource, int xSrc, int ySrc, int rop);
+
+        private const int SRCCOPY = 0x00CC0020;
+
         public byte[] CaptureJpeg(long quality = 75L)
         {
             if (!IsActive) return null;
@@ -191,13 +205,32 @@ namespace DesktopChromeAgent
                 int h = rect.Bottom - rect.Top;
                 if (w <= 0 || h <= 0) return null;
 
+                // 창 및 자식 렌더링 위젯에 강제 다시 그리기(WM_PAINT) 요청
+                RedrawWindow(_chromeTopHwnd, IntPtr.Zero, IntPtr.Zero, 0x0001 | 0x0004 | 0x0080 | 0x0100);
+
                 using (Bitmap bmp = new Bitmap(w, h))
                 {
                     using (Graphics g = Graphics.FromImage(bmp))
                     {
-                        IntPtr hdc = g.GetHdc();
-                        PrintWindow(_chromeTopHwnd, hdc, PW_RENDERFULLCONTENT);
-                        g.ReleaseHdc(hdc);
+                        IntPtr hdcDest = g.GetHdc();
+                        bool ok = PrintWindow(_chromeTopHwnd, hdcDest, PW_RENDERFULLCONTENT);
+                        if (!ok)
+                        {
+                            PrintWindow(_chromeTopHwnd, hdcDest, 0);
+                        }
+                        g.ReleaseHdc(hdcDest);
+
+                        // PrintWindow 결과가 완전히 검은색인지 중앙 픽셀 샘플링 검사 후 BitBlt 폴백
+                        Color c1 = bmp.GetPixel(w / 2, h / 2);
+                        Color c2 = bmp.GetPixel(w / 4, 20);
+                        if (c1.R == 0 && c1.G == 0 && c1.B == 0 && c2.R == 0 && c2.G == 0 && c2.B == 0)
+                        {
+                            IntPtr hdcSrc = GetWindowDC(_chromeTopHwnd);
+                            IntPtr hdcMem = g.GetHdc();
+                            BitBlt(hdcMem, 0, 0, w, h, hdcSrc, 0, 0, SRCCOPY);
+                            g.ReleaseHdc(hdcMem);
+                            ReleaseDC(_chromeTopHwnd, hdcSrc);
+                        }
                     }
 
                     using (MemoryStream ms = new MemoryStream())
