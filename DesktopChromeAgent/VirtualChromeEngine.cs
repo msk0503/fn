@@ -15,6 +15,9 @@ namespace DesktopChromeAgent
 {
     public class VirtualChromeEngine : IDisposable
     {
+        private const uint WM_MOUSEWHEEL = 0x020A;
+        private const int VK_CONTROL = 0x11;
+        private const int VK_V = 0x56;
         private IntPtr _hDesktop = IntPtr.Zero;
         private IntPtr _hOriginalDesktop = IntPtr.Zero;
         private IntPtr _chromeTopHwnd = IntPtr.Zero;
