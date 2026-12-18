@@ -16,6 +16,12 @@ namespace DesktopChromeAgent
 {
     public class VirtualChromeEngine : IDisposable
     {
+        [DllImport("user32.dll")] private static extern bool EnumChildWindows(IntPtr hWndParent, EnumWindowsProc lpEnumFunc, IntPtr lParam);
+        [DllImport("user32.dll")] private static extern bool ScreenToClient(IntPtr hWnd, ref POINT lpPoint);
+        [DllImport("user32.dll")] private static extern bool ClientToScreen(IntPtr hWnd, ref POINT lpPoint);
+        [StructLayout(LayoutKind.Sequential)] private struct POINT { public int X; public int Y; }
+        private const uint WM_MOUSEMOVE = 0x0200;
+        private const uint WM_ACTIVATE = 0x0006;
         private const uint WM_MOUSEWHEEL = 0x020A;
         private const int VK_CONTROL = 0x11;
         private const int VK_V = 0x56;
