@@ -28,6 +28,7 @@ namespace DesktopChromeAgent
         private ChromeConflictGuard _conflictGuard;
         private readonly object _lockObj = new object();
         private const string DESKTOP_NAME = "HiddenWorkDesk";
+        [DllImport("user32.dll")] private static extern bool SetLayeredWindowAttributes(IntPtr hwnd, uint crKey, byte bAlpha, uint dwFlags);
         [DllImport("user32.dll")] private static extern bool RedrawWindow(IntPtr hWnd, IntPtr lprcUpdate, IntPtr hrgnUpdate, uint flags);
         [DllImport("user32.dll")] private static extern IntPtr GetWindowDC(IntPtr hWnd);
         [DllImport("user32.dll")] private static extern int ReleaseDC(IntPtr hWnd, IntPtr hDC);
@@ -158,9 +159,11 @@ namespace DesktopChromeAgent
                         {
                             _chromeTopHwnd = newWin;
                             int exStyle = GetWindowLong(_chromeTopHwnd, -20);
-                            SetWindowLong(_chromeTopHwnd, -20, (exStyle | 0x00000080) & ~0x00040000);
-                            ShowWindow(_chromeTopHwnd, 4);
-                            SetWindowPos(_chromeTopHwnd, IntPtr.Zero, -32000, -32000, 1280, 800, 0x0004 | 0x0010 | 0x0020);
+                            // WS_EX_TOOLWINDOW(0x80) | WS_EX_LAYERED(0x80000) | WS_EX_TRANSPARENT(0x20), WS_EX_APPWINDOW(0x40000) 제거
+                            SetWindowLong(_chromeTopHwnd, -20, (exStyle | 0x00000080 | 0x00080000 | 0x00000020) & ~0x00040000);
+                            SetLayeredWindowAttributes(_chromeTopHwnd, 0, 1, 0x00000002); // Alpha = 1 (육안 식별 불가 + DWM 렌더링 유지)
+                            ShowWindow(_chromeTopHwnd, 4); // SW_SHOWNOACTIVATE
+                            SetWindowPos(_chromeTopHwnd, (IntPtr)1, 0, 0, 1280, 800, 0x0010 | 0x0040); // HWND_BOTTOM(1), SWP_NOACTIVATE
                             return true;
                         }
                     }
