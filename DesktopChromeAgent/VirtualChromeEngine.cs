@@ -169,7 +169,7 @@ namespace DesktopChromeAgent
                             SetWindowLong(_chromeTopHwnd, -20, (exStyle | 0x00000080 | 0x00080000 | 0x00000020) & ~0x00040000);
                             SetLayeredWindowAttributes(_chromeTopHwnd, 0, 1, 0x00000002); // Alpha = 1 (육안 식별 불가 + DWM 렌더링 유지)
                             ShowWindow(_chromeTopHwnd, 4); // SW_SHOWNOACTIVATE
-                            SetWindowPos(_chromeTopHwnd, (IntPtr)1, 0, 0, 1280, 800, 0x0010 | 0x0040); // HWND_BOTTOM(1), SWP_NOACTIVATE
+                            int scrW = System.Windows.Forms.Screen.PrimaryScreen.Bounds.Width; SetWindowPos(_chromeTopHwnd, (IntPtr)1, scrW - 1, 0, 1280, 800, 0x0010 | 0x0040); // HWND_BOTTOM(1), SWP_NOACTIVATE
                             return true;
                         }
                     }
@@ -197,7 +197,7 @@ namespace DesktopChromeAgent
                     Thread.Sleep(50);
                     IntPtr found = IntPtr.Zero;
                     EnumDesktopWindows(_hDesktop, (hWnd, lParam) => { if (!IsWindowVisible(hWnd)) return true; StringBuilder sb = new StringBuilder(256); GetClassName(hWnd, sb, sb.Capacity); if (sb.ToString() == "Chrome_WidgetWin_1") { found = hWnd; return false; } return true; }, IntPtr.Zero);
-                    if (found != IntPtr.Zero) { _chromeTopHwnd = found; if (!_isOffscreenMode && _hDesktop != IntPtr.Zero) SetThreadDesktop(_hDesktop); try { SetWindowPos(_chromeTopHwnd, IntPtr.Zero, 0, 0, 1280, 800, 0x0004 | 0x0040); } finally { if (!_isOffscreenMode && _hOriginalDesktop != IntPtr.Zero) SetThreadDesktop(_hOriginalDesktop); } return true; }
+                    if (found != IntPtr.Zero) { _chromeTopHwnd = found; if (!_isOffscreenMode && _hDesktop != IntPtr.Zero) if (!_isOffscreenMode && _hDesktop != IntPtr.Zero) SetThreadDesktop(_hDesktop); try { SetWindowPos(_chromeTopHwnd, IntPtr.Zero, 0, 0, 1280, 800, 0x0004 | 0x0040); } finally { if (!_isOffscreenMode && _hOriginalDesktop != IntPtr.Zero) if (!_isOffscreenMode && _hOriginalDesktop != IntPtr.Zero) SetThreadDesktop(_hOriginalDesktop); } return true; }
                 }
                 StopAndCleanInternal(false);
                 return false;
@@ -246,7 +246,7 @@ namespace DesktopChromeAgent
         public void SendClick(int x, int y)
         {
             if (!IsActive) return;
-            if (!_isOffscreenMode && _hDesktop != IntPtr.Zero) SetThreadDesktop(_hDesktop);
+            if (!_isOffscreenMode && _hDesktop != IntPtr.Zero) if (!_isOffscreenMode && _hDesktop != IntPtr.Zero) SetThreadDesktop(_hDesktop);
             try
             {
                 IntPtr renderHwnd = FindDeepRenderWidget();
@@ -271,13 +271,13 @@ namespace DesktopChromeAgent
                 Thread.Sleep(30);
                 PostMessage(target, WM_LBUTTONUP, IntPtr.Zero, lParam);
             }
-            finally { if (!_isOffscreenMode && _hOriginalDesktop != IntPtr.Zero) SetThreadDesktop(_hOriginalDesktop); }
+            finally { if (!_isOffscreenMode && _hOriginalDesktop != IntPtr.Zero) if (!_isOffscreenMode && _hOriginalDesktop != IntPtr.Zero) SetThreadDesktop(_hOriginalDesktop); }
         }
 
         public void SendText(string text)
         {
             if (!IsActive) return;
-            if (!_isOffscreenMode && _hDesktop != IntPtr.Zero) SetThreadDesktop(_hDesktop);
+            if (!_isOffscreenMode && _hDesktop != IntPtr.Zero) if (!_isOffscreenMode && _hDesktop != IntPtr.Zero) SetThreadDesktop(_hDesktop);
             try
             {
                 IntPtr renderHwnd = FindDeepRenderWidget();
@@ -288,13 +288,13 @@ namespace DesktopChromeAgent
                     Thread.Sleep(15);
                 }
             }
-            finally { if (!_isOffscreenMode && _hOriginalDesktop != IntPtr.Zero) SetThreadDesktop(_hOriginalDesktop); }
+            finally { if (!_isOffscreenMode && _hOriginalDesktop != IntPtr.Zero) if (!_isOffscreenMode && _hOriginalDesktop != IntPtr.Zero) SetThreadDesktop(_hOriginalDesktop); }
         }
 
         public void SendKey(int vkCode)
         {
             if (!IsActive) return;
-            if (!_isOffscreenMode && _hDesktop != IntPtr.Zero) SetThreadDesktop(_hDesktop);
+            if (!_isOffscreenMode && _hDesktop != IntPtr.Zero) if (!_isOffscreenMode && _hDesktop != IntPtr.Zero) SetThreadDesktop(_hDesktop);
             try
             {
                 IntPtr renderHwnd = FindDeepRenderWidget();
@@ -307,7 +307,7 @@ namespace DesktopChromeAgent
                 Thread.Sleep(20);
                 PostMessage(target, WM_KEYUP, (IntPtr)vkCode, lParamUp);
             }
-            finally { if (!_isOffscreenMode && _hOriginalDesktop != IntPtr.Zero) SetThreadDesktop(_hOriginalDesktop); }
+            finally { if (!_isOffscreenMode && _hOriginalDesktop != IntPtr.Zero) if (!_isOffscreenMode && _hOriginalDesktop != IntPtr.Zero) SetThreadDesktop(_hOriginalDesktop); }
         }
 
         private void SendCtrlCombo(byte vkKey)
@@ -332,16 +332,16 @@ namespace DesktopChromeAgent
             sta.Start();
             sta.Join();
 
-            if (!_isOffscreenMode && _hDesktop != IntPtr.Zero) SetThreadDesktop(_hDesktop);
+            if (!_isOffscreenMode && _hDesktop != IntPtr.Zero) if (!_isOffscreenMode && _hDesktop != IntPtr.Zero) SetThreadDesktop(_hDesktop);
             try { SendCtrlCombo((byte)VK_V); }
-            finally { if (!_isOffscreenMode && _hOriginalDesktop != IntPtr.Zero) SetThreadDesktop(_hOriginalDesktop); }
+            finally { if (!_isOffscreenMode && _hOriginalDesktop != IntPtr.Zero) if (!_isOffscreenMode && _hOriginalDesktop != IntPtr.Zero) SetThreadDesktop(_hOriginalDesktop); }
         }
 
         public string CopyAllPageText()
         {
             if (!IsActive) return string.Empty;
             string extracted = string.Empty;
-            if (!_isOffscreenMode && _hDesktop != IntPtr.Zero) SetThreadDesktop(_hDesktop);
+            if (!_isOffscreenMode && _hDesktop != IntPtr.Zero) if (!_isOffscreenMode && _hDesktop != IntPtr.Zero) SetThreadDesktop(_hDesktop);
             try
             {
                 IntPtr renderHwnd = FindDeepRenderWidget();
@@ -362,16 +362,16 @@ namespace DesktopChromeAgent
                 }
             }
             catch { }
-            finally { if (!_isOffscreenMode && _hOriginalDesktop != IntPtr.Zero) SetThreadDesktop(_hOriginalDesktop); }
+            finally { if (!_isOffscreenMode && _hOriginalDesktop != IntPtr.Zero) if (!_isOffscreenMode && _hOriginalDesktop != IntPtr.Zero) SetThreadDesktop(_hOriginalDesktop); }
             return extracted ?? string.Empty;
         }
 
         public string CopySelectedText()
         {
             if (!IsActive) return string.Empty;
-            if (!_isOffscreenMode && _hDesktop != IntPtr.Zero) SetThreadDesktop(_hDesktop);
+            if (!_isOffscreenMode && _hDesktop != IntPtr.Zero) if (!_isOffscreenMode && _hDesktop != IntPtr.Zero) SetThreadDesktop(_hDesktop);
             try { SendCtrlCombo(0x43); } // Ctrl + C
-            finally { if (!_isOffscreenMode && _hOriginalDesktop != IntPtr.Zero) SetThreadDesktop(_hOriginalDesktop); }
+            finally { if (!_isOffscreenMode && _hOriginalDesktop != IntPtr.Zero) if (!_isOffscreenMode && _hOriginalDesktop != IntPtr.Zero) SetThreadDesktop(_hOriginalDesktop); }
 
             Thread.Sleep(120);
             string result = string.Empty;
@@ -385,24 +385,25 @@ namespace DesktopChromeAgent
         public void SendWheel(int delta, int x = 640, int y = 400)
         {
             if (!IsActive) return;
-            if (!_isOffscreenMode && _hDesktop != IntPtr.Zero) SetThreadDesktop(_hDesktop);
+            bool useVirtDesk = !_isOffscreenMode && _hDesktop != IntPtr.Zero;
+            if (useVirtDesk) SetThreadDesktop(_hDesktop);
             try
             {
-                IntPtr renderHwnd = FindDeepRenderWidget();
-                IntPtr target = renderHwnd != IntPtr.Zero ? renderHwnd : _chromeTopHwnd;
+                IntPtr target = FindDeepRenderWidget();
+                if (target == IntPtr.Zero) return;
                 POINT pt = new POINT { X = x, Y = y };
-                ClientToScreen(_chromeTopHwnd, ref pt);
+                ClientToScreen(target, ref pt);
                 IntPtr lParam = (IntPtr)((pt.Y << 16) | (pt.X & 0xFFFF));
                 IntPtr wParam = (IntPtr)((delta << 16) & 0xFFFF0000);
                 PostMessage(target, WM_MOUSEWHEEL, wParam, lParam);
             }
-            finally { if (!_isOffscreenMode && _hOriginalDesktop != IntPtr.Zero) SetThreadDesktop(_hOriginalDesktop); }
+            finally { if (useVirtDesk) SetThreadDesktop(_hOriginalDesktop); }
         }
 
         public void SendDrag(int x1, int y1, int x2, int y2)
         {
             if (!IsActive) return;
-            if (!_isOffscreenMode && _hDesktop != IntPtr.Zero) SetThreadDesktop(_hDesktop);
+            if (!_isOffscreenMode && _hDesktop != IntPtr.Zero) if (!_isOffscreenMode && _hDesktop != IntPtr.Zero) SetThreadDesktop(_hDesktop);
             try
             {
                 IntPtr renderHwnd = FindDeepRenderWidget();
@@ -417,7 +418,7 @@ namespace DesktopChromeAgent
                 Thread.Sleep(25);
                 PostMessage(target, WM_LBUTTONUP, IntPtr.Zero, lp2);
             }
-            finally { if (!_isOffscreenMode && _hOriginalDesktop != IntPtr.Zero) SetThreadDesktop(_hOriginalDesktop); }
+            finally { if (!_isOffscreenMode && _hOriginalDesktop != IntPtr.Zero) if (!_isOffscreenMode && _hOriginalDesktop != IntPtr.Zero) SetThreadDesktop(_hOriginalDesktop); }
         }
 
         private IntPtr FindDeepRenderWidget()
