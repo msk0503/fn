@@ -351,17 +351,7 @@ namespace DesktopChromeAgent
             Thread.Sleep(50);
         }
 
-        private void SendCtrlCombo(byte vkKey)
-        {
-            keybd_event((byte)VK_CONTROL, 0x1D, 0, UIntPtr.Zero);
-            Thread.Sleep(30);
-            keybd_event(vkKey, 0, 0, UIntPtr.Zero);
-            Thread.Sleep(30);
-            keybd_event(vkKey, 0, 2, UIntPtr.Zero);
-            Thread.Sleep(30);
-            keybd_event((byte)VK_CONTROL, 0x1D, 2, UIntPtr.Zero);
-            Thread.Sleep(50);
-        }
+        
 
         public void SendPasteText(string text)
         {
