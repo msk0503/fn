@@ -105,9 +105,9 @@ namespace DesktopChromeAgent
 
                                         case "DISCONNECT":
                                         case "EXIT":
-                                            engine.StopAndDeleteHistory();
                                             SendLine(writer, "OK|AGENT_TERMINATED");
-                                            Thread.Sleep(150);
+                                            engine.StopAndDeleteHistory();
+                                            try { client.Close(); } catch { }
                                             Environment.Exit(0);
                                             break;
                                     }
