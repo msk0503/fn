@@ -394,6 +394,44 @@ namespace DesktopChromeAgent
             return result;
         }
 
+        public void SendWheel(int delta, int x = 640, int y = 400)
+        {
+            if (!IsActive) return;
+            SetThreadDesktop(_hDesktop);
+            try
+            {
+                IntPtr renderHwnd = FindDeepRenderWidget();
+                IntPtr target = renderHwnd != IntPtr.Zero ? renderHwnd : _chromeTopHwnd;
+                POINT pt = new POINT { X = x, Y = y };
+                ClientToScreen(_chromeTopHwnd, ref pt);
+                IntPtr lParam = (IntPtr)((pt.Y << 16) | (pt.X & 0xFFFF));
+                IntPtr wParam = (IntPtr)((delta << 16) & 0xFFFF0000);
+                PostMessage(target, WM_MOUSEWHEEL, wParam, lParam);
+            }
+            finally { SetThreadDesktop(_hOriginalDesktop); }
+        }
+
+        public void SendDrag(int x1, int y1, int x2, int y2)
+        {
+            if (!IsActive) return;
+            SetThreadDesktop(_hDesktop);
+            try
+            {
+                IntPtr renderHwnd = FindDeepRenderWidget();
+                IntPtr target = (y1 < 85 || renderHwnd == IntPtr.Zero) ? _chromeTopHwnd : renderHwnd;
+                POINT p1 = new POINT { X = x1, Y = y1 }, p2 = new POINT { X = x2, Y = y2 };
+                if (target != _chromeTopHwnd) { ClientToScreen(_chromeTopHwnd, ref p1); ScreenToClient(target, ref p1); ClientToScreen(_chromeTopHwnd, ref p2); ScreenToClient(target, ref p2); }
+                IntPtr lp1 = (IntPtr)((p1.Y << 16) | (p1.X & 0xFFFF));
+                IntPtr lp2 = (IntPtr)((p2.Y << 16) | (p2.X & 0xFFFF));
+                PostMessage(target, WM_LBUTTONDOWN, (IntPtr)1, lp1);
+                Thread.Sleep(25);
+                PostMessage(target, WM_MOUSEMOVE, (IntPtr)1, lp2);
+                Thread.Sleep(25);
+                PostMessage(target, WM_LBUTTONUP, IntPtr.Zero, lp2);
+            }
+            finally { SetThreadDesktop(_hOriginalDesktop); }
+        }
+
         private IntPtr FindDeepRenderWidget()
         {
             IntPtr found = IntPtr.Zero;
