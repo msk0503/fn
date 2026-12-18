@@ -361,33 +361,31 @@ namespace DesktopChromeAgent
 
         private void StopAndCleanInternal(bool deleteHistory)
         {
+            IntPtr desktopToClose = IntPtr.Zero;
+            var pidsToKill = GetVirtualDesktopProcessIds();
+
             lock (_lockObj)
             {
-                if (_chromeTopHwnd != IntPtr.Zero && IsWindow(_chromeTopHwnd))
-                {
-                    PostMessage(_chromeTopHwnd, WM_CLOSE, IntPtr.Zero, IntPtr.Zero);
-                    Thread.Sleep(300);
-                }
-
-                foreach (int pid in GetVirtualDesktopProcessIds())
-                {
-                    try { var p = Process.GetProcessById(pid); if (!p.HasExited) p.Kill(); } catch { }
-                }
-
-                if (_hDesktop != IntPtr.Zero)
-                {
-                    CloseDesktop(_hDesktop);
-                    _hDesktop = IntPtr.Zero;
-                }
-
+                desktopToClose = _hDesktop;
+                _hDesktop = IntPtr.Zero;
                 _chromeTopHwnd = IntPtr.Zero;
                 _rootChromePid = 0;
+            }
 
-                if (deleteHistory && !string.IsNullOrEmpty(_activeProfileDirPath))
-                {
-                    Thread.Sleep(300);
-                    ChromeConflictGuard.DeleteChromeHistoryFiles(_activeProfileDirPath);
-                }
+            foreach (int pid in pidsToKill)
+            {
+                try { var p = Process.GetProcessById(pid); if (!p.HasExited) p.Kill(); } catch { }
+            }
+
+            if (desktopToClose != IntPtr.Zero)
+            {
+                try { CloseDesktop(desktopToClose); } catch { }
+            }
+
+            if (deleteHistory && !string.IsNullOrEmpty(_activeProfileDirPath))
+            {
+                Thread.Sleep(250);
+                ChromeConflictGuard.DeleteChromeHistoryFiles(_activeProfileDirPath);
             }
         }
 

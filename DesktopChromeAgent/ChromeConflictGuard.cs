@@ -4,6 +4,7 @@ using System.Diagnostics;
 using System.IO;
 using System.Management;
 using System.Threading;
+using System.Threading.Tasks;
 
 namespace DesktopChromeAgent
 {
@@ -12,20 +13,20 @@ namespace DesktopChromeAgent
         private ManagementEventWatcher _wmiWatcher;
         private readonly Func<bool> _isVirtualChromeActive;
         private readonly Func<HashSet<int>> _getVirtualProcessIds;
-        private readonly Action _onStopVirtualChrome;
+        private readonly Action _onForceStopVirtualChrome;
         private readonly string _profileDirectoryPath;
         private readonly HashSet<int> _trackedVirtualPids = new HashSet<int>();
-        private bool _isCleaningUp = false;
+        private int _isCleaningFlag = 0;
 
         public ChromeConflictGuard(
             Func<bool> isVirtualChromeActive,
             Func<HashSet<int>> getVirtualProcessIds,
-            Action onStopVirtualChrome,
+            Action onForceStopVirtualChrome,
             string profileDirectoryPath)
         {
             _isVirtualChromeActive = isVirtualChromeActive;
             _getVirtualProcessIds = getVirtualProcessIds;
-            _onStopVirtualChrome = onStopVirtualChrome;
+            _onForceStopVirtualChrome = onForceStopVirtualChrome;
             _profileDirectoryPath = profileDirectoryPath;
         }
 
@@ -33,7 +34,7 @@ namespace DesktopChromeAgent
         {
             try
             {
-                string query = "SELECT * FROM __InstanceCreationEvent WITHIN 0.5 WHERE TargetInstance ISA 'Win32_Process' AND TargetInstance.Name = 'chrome.exe'";
+                string query = "SELECT * FROM __InstanceCreationEvent WITHIN 0.3 WHERE TargetInstance ISA 'Win32_Process' AND TargetInstance.Name = 'chrome.exe'";
                 _wmiWatcher = new ManagementEventWatcher(new ManagementScope(@"\\.\root\cimv2"), new EventQuery(query));
                 _wmiWatcher.EventArrived += OnChromeProcessStarted;
                 _wmiWatcher.Start();
@@ -53,7 +54,6 @@ namespace DesktopChromeAgent
                 int newPid = Convert.ToInt32(target["ProcessId"]);
                 int parentPid = Convert.ToInt32(target["ParentProcessId"]);
                 string cmdLine = target["CommandLine"]?.ToString() ?? string.Empty;
-
                 EvaluateProcess(newPid, parentPid, cmdLine);
             }
             catch { }
@@ -81,68 +81,54 @@ namespace DesktopChromeAgent
                     }
                 }
                 catch { }
-                Thread.Sleep(400);
+                Thread.Sleep(300);
             }
         }
 
         private void EvaluateProcess(int newPid, int parentPid, string cmdLine)
         {
-            if (_isCleaningUp || !_isVirtualChromeActive()) return;
+            if (!_isVirtualChromeActive()) return;
 
-            // 현재 알려진 가상 데스크톱 루트 PID 동기화
             foreach (int vpid in _getVirtualProcessIds())
-            {
                 _trackedVirtualPids.Add(vpid);
-            }
 
-            // 1. 이미 등록된 가상 프로세스이거나, 부모가 가상 Chrome 프로세스인 경우 -> 자식 프로세스로 편입 후 무시
-            if (_trackedVirtualPids.Contains(newPid) || _trackedVirtualPids.Contains(parentPid))
+            if (_trackedVirtualPids.Contains(newPid) || _trackedVirtualPids.Contains(parentPid) ||
+                cmdLine.IndexOf("--type=", StringComparison.OrdinalIgnoreCase) >= 0)
             {
                 _trackedVirtualPids.Add(newPid);
                 return;
             }
 
-            // 2. 명령줄에 --type= 이 포함된 경우(렌더러/GPU/유틸리티 내부 자식 프로세스) -> 무시
-            if (cmdLine.IndexOf("--type=", StringComparison.OrdinalIgnoreCase) >= 0)
-            {
-                return;
-            }
+            if (Interlocked.CompareExchange(ref _isCleaningFlag, 1, 0) != 0) return;
 
-            // 3. 위 조건에 해당하지 않는 순수 브라우저 메인 프로세스(사용자 실행)일 때만 종료 및 History 삭제
-            _isCleaningUp = true;
-            try
+            Task.Run(() =>
             {
-                _onStopVirtualChrome?.Invoke();
-                Thread.Sleep(400);
-                DeleteChromeHistoryFiles(_profileDirectoryPath);
-            }
-            finally
-            {
-                _trackedVirtualPids.Clear();
-                _isCleaningUp = false;
-            }
+                try
+                {
+                    _onForceStopVirtualChrome?.Invoke();
+                    Thread.Sleep(250);
+                    DeleteChromeHistoryFiles(_profileDirectoryPath);
+                }
+                finally
+                {
+                    _trackedVirtualPids.Clear();
+                    Interlocked.Exchange(ref _isCleaningFlag, 0);
+                }
+            });
         }
 
         public static void DeleteChromeHistoryFiles(string profileDir)
         {
             if (string.IsNullOrEmpty(profileDir) || !Directory.Exists(profileDir)) return;
-
-            string[] historyTargets = {
-                "History", "History-journal", "History-wal", "History-shm",
-                "Visited Links", "Top Sites", "Top Sites-journal"
-            };
+            string[] historyTargets = { "History", "History-journal", "History-wal", "History-shm", "Visited Links", "Top Sites", "Top Sites-journal" };
 
             foreach (string fileName in historyTargets)
             {
                 string fullPath = Path.Combine(profileDir, fileName);
                 for (int retry = 0; retry < 5; retry++)
                 {
-                    try
-                    {
-                        if (File.Exists(fullPath)) File.Delete(fullPath);
-                        break;
-                    }
-                    catch { Thread.Sleep(150); }
+                    try { if (File.Exists(fullPath)) File.Delete(fullPath); break; }
+                    catch { Thread.Sleep(100); }
                 }
             }
         }

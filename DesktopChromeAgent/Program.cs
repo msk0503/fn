@@ -8,28 +8,19 @@ namespace DesktopChromeAgent
 {
     internal static class Program
     {
-        // 기본 접속 서버 설정 (실행 인자로 IP와 Port를 넘기면 덮어씀: DesktopChromeAgent.exe 192.168.1.10 9000)
         private static string ServerIp = "127.0.0.1";
         private static int ServerPort = 9000;
 
         [STAThread]
         static void Main(string[] args)
         {
-            if (args.Length >= 1 && !string.IsNullOrWhiteSpace(args[0]))
-                ServerIp = args[0].Trim();
-            if (args.Length >= 2 && int.TryParse(args[1], out int parsedPort))
-                ServerPort = parsedPort;
+            if (args.Length >= 1 && !string.IsNullOrWhiteSpace(args[0])) ServerIp = args[0].Trim();
+            if (args.Length >= 2 && int.TryParse(args[1], out int parsedPort)) ServerPort = parsedPort;
 
-            // 중복 실행 방지 (단일 에이전트 인스턴스 유지)
             using (Mutex mutex = new Mutex(true, "Global\\DesktopChromeAgent_SingleInstance", out bool createdNew))
             {
                 if (!createdNew) return;
-
-                // UI 스레드 제약을 피하기 위해 전용 백그라운드 스레드에서 엔진 및 통신 루프 구동
-                Thread workerThread = new Thread(RunAgentLoop)
-                {
-                    IsBackground = false
-                };
+                Thread workerThread = new Thread(RunAgentLoop) { IsBackground = false };
                 workerThread.Start();
                 workerThread.Join();
             }
@@ -61,10 +52,14 @@ namespace DesktopChromeAgent
 
                                     switch (cmd)
                                     {
+                                        case "PING":
+                                            SendLine(writer, engine.IsActive ? "PONG|CHROME_ACTIVE" : "PONG|CHROME_IDLE");
+                                            break;
+
                                         case "LAUNCH":
                                             string url = parts.Length > 1 ? parts[1] : "https://google.com";
                                             bool launched = engine.LaunchInVirtualDesktop(url);
-                                            SendLine(writer, launched ? "OK|LAUNCHED" : "ERR|BUSY_OR_FAILED");
+                                            SendLine(writer, launched ? "OK|LAUNCHED" : "ERR|USER_CHROME_RUNNING_OR_FAILED");
                                             break;
 
                                         case "CAPTURE":
@@ -76,10 +71,7 @@ namespace DesktopChromeAgent
                                                 writer.Write(jpeg);
                                                 writer.Flush();
                                             }
-                                            else
-                                            {
-                                                SendLine(writer, "ERR|NOT_ACTIVE");
-                                            }
+                                            else SendLine(writer, "ERR|NOT_ACTIVE");
                                             break;
 
                                         case "CLICK":
@@ -111,19 +103,11 @@ namespace DesktopChromeAgent
                                             SendLine(writer, "OK|CLOSED_AND_CLEANED");
                                             break;
 
-                                        case "PING":
-                                            SendLine(writer, engine.IsActive ? "PONG|ACTIVE" : "PONG|IDLE");
-                                            break;
-
                                         case "DISCONNECT":
-                                            engine.StopAndDeleteHistory();
-                                            SendLine(writer, "OK|DISCONNECTED");
-                                            client.Close();
-                                            break;
-
                                         case "EXIT":
                                             engine.StopAndDeleteHistory();
-                                            SendLine(writer, "OK|AGENT_EXIT");
+                                            SendLine(writer, "OK|AGENT_TERMINATED");
+                                            Thread.Sleep(150);
                                             Environment.Exit(0);
                                             break;
                                     }
@@ -131,11 +115,7 @@ namespace DesktopChromeAgent
                             }
                         }
                     }
-                    catch
-                    {
-                        // 서버 미응답 또는 연결 단절 시 5초 후 재시도
-                        Thread.Sleep(5000);
-                    }
+                    catch { Thread.Sleep(4000); }
                 }
             }
         }
