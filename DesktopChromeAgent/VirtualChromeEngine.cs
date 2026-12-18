@@ -28,6 +28,10 @@ namespace DesktopChromeAgent
         private ChromeConflictGuard _conflictGuard;
         private readonly object _lockObj = new object();
         private const string DESKTOP_NAME = "HiddenWorkDesk";
+        private bool _isOffscreenMode = false;
+        [DllImport("user32.dll")] private static extern bool ShowWindow(IntPtr hWnd, int nCmdShow);
+        [DllImport("user32.dll")] private static extern int GetWindowLong(IntPtr hWnd, int nIndex);
+        [DllImport("user32.dll")] private static extern int SetWindowLong(IntPtr hWnd, int nIndex, int dwNewLong);
 
         [DllImport("user32.dll", SetLastError = true)]
         private static extern IntPtr CreateDesktop(string lpszDesktop, IntPtr lpszDevice, IntPtr pDevmode, int dwFlags, uint dwDesiredAccess, IntPtr lpsa);
@@ -117,6 +121,7 @@ namespace DesktopChromeAgent
             {
                 lock (_lockObj)
                 {
+                    if (_isOffscreenMode) return _chromeTopHwnd != IntPtr.Zero && IsWindow(_chromeTopHwnd);
                     return _hDesktop != IntPtr.Zero && _chromeTopHwnd != IntPtr.Zero && IsWindow(_chromeTopHwnd);
                 }
             }
@@ -127,86 +132,69 @@ namespace DesktopChromeAgent
             lock (_lockObj)
             {
                 if (IsActive) return true;
-                if (IsDefaultDesktopChromeRunning()) return false;
-
                 string chromeExe = FindChromeExecutable();
                 string profileName = GetLastUsedProfileName(out string fullProfilePath);
                 if (string.IsNullOrEmpty(chromeExe) || string.IsNullOrEmpty(profileName)) return false;
 
                 _activeProfileDirPath = fullProfilePath;
+                var existingWins = GetDefaultDesktopChromeWindows();
+
+                if (existingWins.Count > 0)
+                {
+                    // [하이브리드 분기 A] 기본 데스크톱에 Chrome 실행 중 -> 오프스크린 새 창으로 숨김 실행
+                    _isOffscreenMode = true;
+                    Process.Start(chromeExe, $"--profile-directory=\"{profileName}\" --disable-gpu --force-renderer-accessibility --new-window \"{startUrl}\"");
+
+                    for (int i = 0; i < 100; i++)
+                    {
+                        Thread.Sleep(30);
+                        var newWin = GetDefaultDesktopChromeWindows().FirstOrDefault(w => !existingWins.Contains(w));
+                        if (newWin != IntPtr.Zero)
+                        {
+                            _chromeTopHwnd = newWin;
+                            int exStyle = GetWindowLong(_chromeTopHwnd, -20);
+                            SetWindowLong(_chromeTopHwnd, -20, (exStyle | 0x00000080) & ~0x00040000);
+                            ShowWindow(_chromeTopHwnd, 4);
+                            SetWindowPos(_chromeTopHwnd, IntPtr.Zero, -32000, -32000, 1280, 800, 0x0004 | 0x0010 | 0x0020);
+                            return true;
+                        }
+                    }
+                    _isOffscreenMode = false;
+                    return false;
+                }
+
+                // [하이브리드 분기 B] 기본 데스크톱에 Chrome 미실행 -> CreateDesktop 가상 데스크톱 격리 실행
+                _isOffscreenMode = false;
                 _hOriginalDesktop = GetThreadDesktop(GetCurrentThreadId());
                 _hDesktop = CreateDesktop(DESKTOP_NAME, IntPtr.Zero, IntPtr.Zero, 0, GENERIC_ALL, IntPtr.Zero);
                 if (_hDesktop == IntPtr.Zero) return false;
 
                 _conflictGuard?.Dispose();
-                _conflictGuard = new ChromeConflictGuard(
-                    () => IsActive,
-                    GetVirtualDesktopProcessIds,
-                    () => StopAndCleanInternal(deleteHistory: false),
-                    _activeProfileDirPath
-                );
+                _conflictGuard = new ChromeConflictGuard(() => IsActive && !_isOffscreenMode, GetVirtualDesktopProcessIds, () => StopAndCleanInternal(false), _activeProfileDirPath);
                 _conflictGuard.StartMonitoring();
 
-                STARTUPINFO si = new STARTUPINFO();
-                si.cb = Marshal.SizeOf(si);
-                si.lpDesktop = DESKTOP_NAME;
-
-                string cmdLine = $"\"{chromeExe}\" --profile-directory=\"{profileName}\" --disable-gpu --force-renderer-accessibility --disable-gpu --force-renderer-accessibility-compositing --disable-software-rasterizer=false --use-gl=angle --use-angle=swiftshader --no-first-run --no-default-browser-check --window-position=0,0 --window-size=1280,800 \"{startUrl}\"";
-                if (!CreateProcess(null, cmdLine, IntPtr.Zero, IntPtr.Zero, false, 0, IntPtr.Zero, null, ref si, out PROCESS_INFORMATION pi))
-                {
-                    StopAndCleanInternal(deleteHistory: false);
-                    return false;
-                }
+                STARTUPINFO si = new STARTUPINFO { cb = Marshal.SizeOf(typeof(STARTUPINFO)), lpDesktop = DESKTOP_NAME };
+                string cmdLine = $"\"{chromeExe}\" --profile-directory=\"{profileName}\" --disable-gpu --force-renderer-accessibility --disable-gpu-compositing --use-gl=angle --use-angle=swiftshader --no-first-run --no-default-browser-check --window-position=0,0 --window-size=1280,800 \"{startUrl}\"";
+                if (!CreateProcess(null, cmdLine, IntPtr.Zero, IntPtr.Zero, false, 0, IntPtr.Zero, null, ref si, out PROCESS_INFORMATION pi)) { StopAndCleanInternal(false); return false; }
 
                 _rootChromePid = pi.dwProcessId;
-
                 for (int i = 0; i < 100; i++)
                 {
                     Thread.Sleep(50);
                     IntPtr found = IntPtr.Zero;
-                    EnumDesktopWindows(_hDesktop, (hWnd, lParam) =>
-                    {
-                        if (!IsWindowVisible(hWnd)) return true;
-                        StringBuilder sb = new StringBuilder(256);
-                        GetClassName(hWnd, sb, sb.Capacity);
-                        if (sb.ToString() == "Chrome_WidgetWin_1") { found = hWnd; return false; }
-                        return true;
-                    }, IntPtr.Zero);
-
-                    if (found != IntPtr.Zero)
-                    {
-                        _chromeTopHwnd = found;
-                        SetThreadDesktop(_hDesktop);
-                        try { SetWindowPos(_chromeTopHwnd, IntPtr.Zero, 0, 0, 1280, 800, 0x0004 | 0x0040); }
-                        finally { SetThreadDesktop(_hOriginalDesktop); }
-                        return true;
-                    }
+                    EnumDesktopWindows(_hDesktop, (hWnd, lParam) => { if (!IsWindowVisible(hWnd)) return true; StringBuilder sb = new StringBuilder(256); GetClassName(hWnd, sb, sb.Capacity); if (sb.ToString() == "Chrome_WidgetWin_1") { found = hWnd; return false; } return true; }, IntPtr.Zero);
+                    if (found != IntPtr.Zero) { _chromeTopHwnd = found; if (!_isOffscreenMode && _hDesktop != IntPtr.Zero) SetThreadDesktop(_hDesktop); try { SetWindowPos(_chromeTopHwnd, IntPtr.Zero, 0, 0, 1280, 800, 0x0004 | 0x0040); } finally { if (!_isOffscreenMode && _hOriginalDesktop != IntPtr.Zero) SetThreadDesktop(_hOriginalDesktop); } return true; }
                 }
-
-                StopAndCleanInternal(deleteHistory: false);
+                StopAndCleanInternal(false);
                 return false;
             }
         }
-
-        [DllImport("user32.dll")]
-        private static extern bool RedrawWindow(IntPtr hWnd, IntPtr lprcUpdate, IntPtr hrgnUpdate, uint flags);
-
-        [DllImport("user32.dll")]
-        private static extern IntPtr GetWindowDC(IntPtr hWnd);
-
-        [DllImport("user32.dll")]
-        private static extern int ReleaseDC(IntPtr hWnd, IntPtr hDC);
-
-        [DllImport("gdi32.dll")]
-        private static extern bool BitBlt(IntPtr hdcDest, int xDest, int yDest, int wDest, int hDest, IntPtr hdcSource, int xSrc, int ySrc, int rop);
-
-        private const int SRCCOPY = 0x00CC0020;
 
         public byte[] CaptureJpeg(long quality = 75L)
         {
             if (!IsActive) return null;
 
-            SetThreadDesktop(_hDesktop);
+            if (!_isOffscreenMode && _hDesktop != IntPtr.Zero) SetThreadDesktop(_hDesktop);
             try
             {
                 GetWindowRect(_chromeTopHwnd, out RECT rect);
@@ -254,7 +242,7 @@ namespace DesktopChromeAgent
             }
             finally
             {
-                SetThreadDesktop(_hOriginalDesktop);
+                if (!_isOffscreenMode && _hOriginalDesktop != IntPtr.Zero) SetThreadDesktop(_hOriginalDesktop);
             }
         }
 
@@ -276,7 +264,7 @@ namespace DesktopChromeAgent
         public void SendClick(int x, int y)
         {
             if (!IsActive) return;
-            SetThreadDesktop(_hDesktop);
+            if (!_isOffscreenMode && _hDesktop != IntPtr.Zero) SetThreadDesktop(_hDesktop);
             try
             {
                 IntPtr renderHwnd = FindDeepRenderWidget();
@@ -301,13 +289,13 @@ namespace DesktopChromeAgent
                 Thread.Sleep(30);
                 PostMessage(target, WM_LBUTTONUP, IntPtr.Zero, lParam);
             }
-            finally { SetThreadDesktop(_hOriginalDesktop); }
+            finally { if (!_isOffscreenMode && _hOriginalDesktop != IntPtr.Zero) SetThreadDesktop(_hOriginalDesktop); }
         }
 
         public void SendText(string text)
         {
             if (!IsActive) return;
-            SetThreadDesktop(_hDesktop);
+            if (!_isOffscreenMode && _hDesktop != IntPtr.Zero) SetThreadDesktop(_hDesktop);
             try
             {
                 IntPtr renderHwnd = FindDeepRenderWidget();
@@ -318,13 +306,13 @@ namespace DesktopChromeAgent
                     Thread.Sleep(15);
                 }
             }
-            finally { SetThreadDesktop(_hOriginalDesktop); }
+            finally { if (!_isOffscreenMode && _hOriginalDesktop != IntPtr.Zero) SetThreadDesktop(_hOriginalDesktop); }
         }
 
         public void SendKey(int vkCode)
         {
             if (!IsActive) return;
-            SetThreadDesktop(_hDesktop);
+            if (!_isOffscreenMode && _hDesktop != IntPtr.Zero) SetThreadDesktop(_hDesktop);
             try
             {
                 IntPtr renderHwnd = FindDeepRenderWidget();
@@ -337,7 +325,7 @@ namespace DesktopChromeAgent
                 Thread.Sleep(20);
                 PostMessage(target, WM_KEYUP, (IntPtr)vkCode, lParamUp);
             }
-            finally { SetThreadDesktop(_hOriginalDesktop); }
+            finally { if (!_isOffscreenMode && _hOriginalDesktop != IntPtr.Zero) SetThreadDesktop(_hOriginalDesktop); }
         }
 
         private void SendCtrlCombo(byte vkKey)
@@ -362,16 +350,16 @@ namespace DesktopChromeAgent
             sta.Start();
             sta.Join();
 
-            SetThreadDesktop(_hDesktop);
+            if (!_isOffscreenMode && _hDesktop != IntPtr.Zero) SetThreadDesktop(_hDesktop);
             try { SendCtrlCombo((byte)VK_V); }
-            finally { SetThreadDesktop(_hOriginalDesktop); }
+            finally { if (!_isOffscreenMode && _hOriginalDesktop != IntPtr.Zero) SetThreadDesktop(_hOriginalDesktop); }
         }
 
         public string CopyAllPageText()
         {
             if (!IsActive) return string.Empty;
             string extracted = string.Empty;
-            SetThreadDesktop(_hDesktop);
+            if (!_isOffscreenMode && _hDesktop != IntPtr.Zero) SetThreadDesktop(_hDesktop);
             try
             {
                 IntPtr renderHwnd = FindDeepRenderWidget();
@@ -392,16 +380,16 @@ namespace DesktopChromeAgent
                 }
             }
             catch { }
-            finally { SetThreadDesktop(_hOriginalDesktop); }
+            finally { if (!_isOffscreenMode && _hOriginalDesktop != IntPtr.Zero) SetThreadDesktop(_hOriginalDesktop); }
             return extracted ?? string.Empty;
         }
 
         public string CopySelectedText()
         {
             if (!IsActive) return string.Empty;
-            SetThreadDesktop(_hDesktop);
+            if (!_isOffscreenMode && _hDesktop != IntPtr.Zero) SetThreadDesktop(_hDesktop);
             try { SendCtrlCombo(0x43); } // Ctrl + C
-            finally { SetThreadDesktop(_hOriginalDesktop); }
+            finally { if (!_isOffscreenMode && _hOriginalDesktop != IntPtr.Zero) SetThreadDesktop(_hOriginalDesktop); }
 
             Thread.Sleep(120);
             string result = string.Empty;
@@ -415,7 +403,7 @@ namespace DesktopChromeAgent
         public void SendWheel(int delta, int x = 640, int y = 400)
         {
             if (!IsActive) return;
-            SetThreadDesktop(_hDesktop);
+            if (!_isOffscreenMode && _hDesktop != IntPtr.Zero) SetThreadDesktop(_hDesktop);
             try
             {
                 IntPtr renderHwnd = FindDeepRenderWidget();
@@ -426,13 +414,13 @@ namespace DesktopChromeAgent
                 IntPtr wParam = (IntPtr)((delta << 16) & 0xFFFF0000);
                 PostMessage(target, WM_MOUSEWHEEL, wParam, lParam);
             }
-            finally { SetThreadDesktop(_hOriginalDesktop); }
+            finally { if (!_isOffscreenMode && _hOriginalDesktop != IntPtr.Zero) SetThreadDesktop(_hOriginalDesktop); }
         }
 
         public void SendDrag(int x1, int y1, int x2, int y2)
         {
             if (!IsActive) return;
-            SetThreadDesktop(_hDesktop);
+            if (!_isOffscreenMode && _hDesktop != IntPtr.Zero) SetThreadDesktop(_hDesktop);
             try
             {
                 IntPtr renderHwnd = FindDeepRenderWidget();
@@ -447,7 +435,7 @@ namespace DesktopChromeAgent
                 Thread.Sleep(25);
                 PostMessage(target, WM_LBUTTONUP, IntPtr.Zero, lp2);
             }
-            finally { SetThreadDesktop(_hOriginalDesktop); }
+            finally { if (!_isOffscreenMode && _hOriginalDesktop != IntPtr.Zero) SetThreadDesktop(_hOriginalDesktop); }
         }
 
         private IntPtr FindDeepRenderWidget()
@@ -475,14 +463,34 @@ namespace DesktopChromeAgent
         private void StopAndCleanInternal(bool deleteHistory)
         {
             IntPtr desktopToClose = IntPtr.Zero;
-            var pidsToKill = GetVirtualDesktopProcessIds();
+            IntPtr offscreenHwnd = IntPtr.Zero;
+            bool wasOffscreen = false;
+            var pidsToKill = new HashSet<int>();
 
             lock (_lockObj)
             {
+                wasOffscreen = _isOffscreenMode;
+                offscreenHwnd = _chromeTopHwnd;
                 desktopToClose = _hDesktop;
+                if (!wasOffscreen) pidsToKill = GetVirtualDesktopProcessIds();
+                _isOffscreenMode = false;
                 _hDesktop = IntPtr.Zero;
                 _chromeTopHwnd = IntPtr.Zero;
                 _rootChromePid = 0;
+            }
+
+            if (wasOffscreen)
+            {
+                if (offscreenHwnd != IntPtr.Zero && IsWindow(offscreenHwnd))
+                    PostMessage(offscreenHwnd, WM_CLOSE, IntPtr.Zero, IntPtr.Zero);
+                return;
+            }
+
+            if (wasOffscreen)
+            {
+                if (offscreenHwnd != IntPtr.Zero && IsWindow(offscreenHwnd))
+                    PostMessage(offscreenHwnd, WM_CLOSE, IntPtr.Zero, IntPtr.Zero);
+                return;
             }
 
             foreach (int pid in pidsToKill)
@@ -520,18 +528,18 @@ namespace DesktopChromeAgent
             return pids;
         }
 
-        private bool IsDefaultDesktopChromeRunning()
+        private List<IntPtr> GetDefaultDesktopChromeWindows()
         {
-            bool running = false;
+            var list = new List<IntPtr>();
             EnumWindows((hWnd, lParam) =>
             {
                 if (!IsWindowVisible(hWnd)) return true;
                 StringBuilder sb = new StringBuilder(256);
                 GetClassName(hWnd, sb, sb.Capacity);
-                if (sb.ToString() == "Chrome_WidgetWin_1") { running = true; return false; }
+                if (sb.ToString() == "Chrome_WidgetWin_1") list.Add(hWnd);
                 return true;
             }, IntPtr.Zero);
-            return running;
+            return list;
         }
 
         private IntPtr GetRenderWidget()
