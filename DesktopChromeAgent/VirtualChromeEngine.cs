@@ -89,11 +89,13 @@ namespace DesktopChromeAgent
                     if (newWin != IntPtr.Zero)
                     {
                         _chromeTopHwnd = newWin;
+                        ShowWindow(_chromeTopHwnd, 0);
                         int exStyle = GetWindowLong(_chromeTopHwnd, -20);
                         SetWindowLong(_chromeTopHwnd, -20, (exStyle | 0x00000080 | 0x00080000 | 0x00000020 | 0x08000000) & ~0x00040000);
                         SetLayeredWindowAttributes(_chromeTopHwnd, 0, 1, 0x00000002);
                         ShowWindow(_chromeTopHwnd, 4);
                         SetWindowPos(_chromeTopHwnd, (IntPtr)1, 0, 0, 1280, 800, 0x0010 | 0x0040);
+                        try { var tb = (ITaskbarList)new TaskbarList(); tb.HrInit(); tb.DeleteTab(_chromeTopHwnd); } catch { }
                         return true;
                     }
                 }
@@ -156,27 +158,44 @@ namespace DesktopChromeAgent
         public void SendClick(int x, int y)
         {
             if (!IsActive) return;
-            IntPtr renderHwnd = FindDeepRenderWidget();
-            IntPtr target = (y < 85 || renderHwnd == IntPtr.Zero) ? _chromeTopHwnd : renderHwnd;
-            int tx = x, ty = y;
-            if (target != _chromeTopHwnd) { POINT pt = new POINT { X = x, Y = y }; ClientToScreen(_chromeTopHwnd, ref pt); ScreenToClient(target, ref pt); tx = pt.X; ty = pt.Y; }
-            IntPtr lp = (IntPtr)((ty << 16) | (tx & 0xFFFF));
-            PostMessage(target, WM_MOUSEMOVE, IntPtr.Zero, lp); Thread.Sleep(20);
-            PostMessage(target, WM_LBUTTONDOWN, (IntPtr)1, lp); Thread.Sleep(30);
+            IntPtr prevFg = GetForegroundWindow();
+            IntPtr target = FindDeepRenderWidget();
+            if (target == IntPtr.Zero) return;
+
+            POINT pt = new POINT { X = x, Y = y };
+            ClientToScreen(_chromeTopHwnd, ref pt);
+            ScreenToClient(target, ref pt);
+            if (pt.Y < 0) pt.Y = 5;
+
+            IntPtr lp = (IntPtr)((pt.Y << 16) | (pt.X & 0xFFFF));
+            PostMessage(target, WM_MOUSEMOVE, IntPtr.Zero, lp);
+            Thread.Sleep(15);
+            PostMessage(target, WM_LBUTTONDOWN, (IntPtr)1, lp);
+            Thread.Sleep(20);
             PostMessage(target, WM_LBUTTONUP, IntPtr.Zero, lp);
+
+            if (prevFg != IntPtr.Zero && prevFg != _chromeTopHwnd && GetForegroundWindow() == _chromeTopHwnd)
+                SetForegroundWindow(prevFg);
         }
 
         public void SendDrag(int x1, int y1, int x2, int y2)
         {
             if (!IsActive) return;
-            IntPtr renderHwnd = FindDeepRenderWidget();
-            IntPtr target = (y1 < 85 || renderHwnd == IntPtr.Zero) ? _chromeTopHwnd : renderHwnd;
+            IntPtr prevFg = GetForegroundWindow();
+            IntPtr target = FindDeepRenderWidget();
+            if (target == IntPtr.Zero) return;
+
             POINT p1 = new POINT { X = x1, Y = y1 }, p2 = new POINT { X = x2, Y = y2 };
-            if (target != _chromeTopHwnd) { ClientToScreen(_chromeTopHwnd, ref p1); ScreenToClient(target, ref p1); ClientToScreen(_chromeTopHwnd, ref p2); ScreenToClient(target, ref p2); }
+            ClientToScreen(_chromeTopHwnd, ref p1); ScreenToClient(target, ref p1);
+            ClientToScreen(_chromeTopHwnd, ref p2); ScreenToClient(target, ref p2);
             IntPtr lp1 = (IntPtr)((p1.Y << 16) | (p1.X & 0xFFFF)), lp2 = (IntPtr)((p2.Y << 16) | (p2.X & 0xFFFF));
-            PostMessage(target, WM_LBUTTONDOWN, (IntPtr)1, lp1); Thread.Sleep(25);
-            PostMessage(target, WM_MOUSEMOVE, (IntPtr)1, lp2); Thread.Sleep(25);
+
+            PostMessage(target, WM_LBUTTONDOWN, (IntPtr)1, lp1); Thread.Sleep(20);
+            PostMessage(target, WM_MOUSEMOVE, (IntPtr)1, lp2); Thread.Sleep(20);
             PostMessage(target, WM_LBUTTONUP, IntPtr.Zero, lp2);
+
+            if (prevFg != IntPtr.Zero && prevFg != _chromeTopHwnd && GetForegroundWindow() == _chromeTopHwnd)
+                SetForegroundWindow(prevFg);
         }
 
         public void SendWheel(int delta, int x = 640, int y = 400)
