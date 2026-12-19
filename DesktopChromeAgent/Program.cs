@@ -46,8 +46,10 @@ namespace DesktopChromeAgent
 
         private static void RunAgentLoop()
         {
+            bool userAlertPending = false;
             using (var engine = new VirtualChromeEngine())
             {
+                engine.OnUserChromeAlert += () => { userAlertPending = true; };
                 while (true)
                 {
                     try
@@ -68,7 +70,7 @@ namespace DesktopChromeAgent
                                     switch (cmd)
                                     {
                                         case "PING":
-                                            PacketCrypto.SendEncryptedString(ns, engine.IsActive ? "PONG|CHROME_ACTIVE" : "PONG|CHROME_IDLE");
+                                            string alertTag = userAlertPending ? "|USER_ALERT" : ""; userAlertPending = false; PacketCrypto.SendEncryptedString(ns, (engine.IsActive ? "PONG|CHROME_ACTIVE" : "PONG|CHROME_IDLE") + alertTag);
                                             break;
                                         case "LAUNCH":
                                             bool ok = engine.LaunchInVirtualDesktop(parts.Length > 1 ? parts[1] : "https://google.com");

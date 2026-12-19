@@ -183,7 +183,7 @@ namespace DesktopChromeServer
                     byte[] raw = PacketCrypto.ReceiveDecrypted(_stream);
                     if (raw == null) throw new IOException();
                     string pong = Encoding.UTF8.GetString(raw);
-                    SafeUiUpdate(() => { lblConnBadge.Text = "● 연결됨"; lblConnBadge.ForeColor = Color.ForestGreen; lblChromeBadge.Text = pong.Contains("ACTIVE") ? "[Chrome: 실행됨]" : "[Chrome: 미실행]"; lblChromeBadge.ForeColor = pong.Contains("ACTIVE") ? Color.ForestGreen : Color.DimGray; });
+                    SafeUiUpdate(() => { lblConnBadge.Text = "● 연결됨"; lblConnBadge.ForeColor = Color.ForestGreen; if (pong.Contains("USER_ALERT")) { txtStatus.Text = "⚠ 알림: 대상 PC 사용자가 일반 Chrome을 실행했습니다 (원격 제어 정상 유지 중)"; txtStatus.BackColor = Color.Moccasin; } lblChromeBadge.Text = pong.Contains("ACTIVE") ? "[Chrome: 실행됨]" : "[Chrome: 미실행]"; lblChromeBadge.ForeColor = pong.Contains("ACTIVE") ? Color.ForestGreen : Color.DimGray; });
                 }
                 catch { SafeUiUpdate(() => DisconnectAndResetUi("연결 끊김 (클라이언트 종료됨)")); }
             }
