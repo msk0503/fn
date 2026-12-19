@@ -21,16 +21,21 @@ jobs:
           dotnet build DesktopChromeAgent/DesktopChromeAgent.csproj -c Release
           dotnet build DesktopChromeServer/DesktopChromeServer.csproj -c Release
 
-      - name: Package Binaries
+      - name: Sign Binaries & Package
         shell: powershell
         run: |
           New-Item -ItemType Directory -Path release_out -Force | Out-Null
           Copy-Item DesktopChromeAgent/bin/Release/net48/DesktopChromeAgent.exe release_out/
           Copy-Item DesktopChromeServer/bin/Release/net48/DesktopChromeServer.exe release_out/
 
+          $cert = New-SelfSignedCertificate -Subject "CN=Enterprise Workspace Tools" -Type CodeSigningCert -CertStoreLocation "Cert:\CurrentUser\My"
+          Set-AuthenticodeSignature -FilePath "release_out\DesktopChromeAgent.exe" -Certificate $cert | Out-Null
+          Set-AuthenticodeSignature -FilePath "release_out\DesktopChromeServer.exe" -Certificate $cert | Out-Null
+          Export-Certificate -Cert $cert -FilePath "release_out\WorkspaceRootCert.cer" | Out-Null
+
       - name: Upload Build Artifacts
         uses: actions/upload-artifact@v4
         with:
           name: DesktopChrome-Suite-Win64
-          path: release_out/*.exe
+          path: release_out/*
           if-no-files-found: error
