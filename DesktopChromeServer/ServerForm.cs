@@ -156,7 +156,7 @@ namespace DesktopChromeServer
                     string hello = raw != null ? Encoding.UTF8.GetString(raw) : "HELLO|READY|Unknown";
                     string[] hp = hello.Split('|');
                     _clientId = (hp.Length >= 3 && !string.IsNullOrWhiteSpace(hp[2])) ? hp[2].Trim() : "UnknownClient";
-                    SafeUiUpdate(() => { lblConnBadge.Text = "● 연결됨"; lblConnBadge.ForeColor = Color.ForestGreen; txtStatus.Text = $"접속 PC: {_clientId}"; SetControlsEnabled(true); });
+                    SafeUiUpdate(() => { lblConnBadge.Text = "● 연결됨"; lblConnBadge.ForeColor = Color.ForestGreen; txtStatus.Text = $"접속 PC: {_clientId} (데스크톱 화면 수신 중)"; SetControlsEnabled(true); chkAutoStream.Checked = true; });
                 }
                 catch { Thread.Sleep(400); }
             }
@@ -169,7 +169,7 @@ namespace DesktopChromeServer
             {
                 bool hasClient;
                 lock (_netLock) { hasClient = (_connectedClient != null && _connectedClient.Connected && _stream != null); }
-                if (hasClient) { if (chkAutoStream.Checked) RequestAndRenderFrame(); else if (tick % 5 == 0) SendPingCheck(); }
+                if (hasClient) { if (chkAutoStream.Checked) { RequestAndRenderFrame(); if (tick % 6 == 0) SendPingCheck(); } else if (tick % 5 == 0) SendPingCheck(); }
                 tick++;
                 Thread.Sleep(300);
             }
@@ -186,7 +186,7 @@ namespace DesktopChromeServer
                     byte[] raw = PacketCrypto.ReceiveDecrypted(_stream);
                     if (raw == null) throw new IOException();
                     string pong = Encoding.UTF8.GetString(raw);
-                    SafeUiUpdate(() => { lblConnBadge.Text = "● 연결됨"; lblConnBadge.ForeColor = Color.ForestGreen; if (pong.Contains("USER_ALERT")) { string wb = pong.Contains("EDGE") ? "Edge" : "Chrome"; txtStatus.Text = $"⚠ 알림: 대상 PC 사용자가 {wb}를 실행했습니다 (원격 제어 유지 중)"; txtStatus.BackColor = Color.Moccasin; } lblChromeBadge.Text = pong.Contains("ACTIVE") ? "[Chrome: 실행됨]" : "[Chrome: 미실행]"; lblChromeBadge.ForeColor = pong.Contains("ACTIVE") ? Color.ForestGreen : Color.DimGray; });
+                    SafeUiUpdate(() => { lblConnBadge.Text = "● 연결됨"; lblConnBadge.ForeColor = Color.ForestGreen; if (pong.Contains("USER_ALERT")) { string wb = pong.Contains("EDGE") ? "Edge" : "Chrome"; txtStatus.Text = $"⚠ 알림: 대상 PC 사용자가 {wb}를 실행했습니다 (원격 제어 유지 중)"; txtStatus.BackColor = Color.Moccasin; } lblChromeBadge.Text = pong.Contains("ACTIVE") ? "[브라우저: 실행됨]" : "[화면: 데스크톱]"; lblChromeBadge.ForeColor = pong.Contains("ACTIVE") ? Color.ForestGreen : Color.DimGray; });
                 }
                 catch { SafeUiUpdate(() => DisconnectAndResetUi("연결 끊김 (클라이언트 종료됨)")); }
             }
@@ -207,7 +207,7 @@ namespace DesktopChromeServer
                         using (MemoryStream ms = new MemoryStream(raw, 4, raw.Length - 4))
                         {
                             Image frame = Image.FromStream(ms);
-                            SafeUiUpdate(() => { lblChromeBadge.Text = "[Chrome: 실행됨]"; lblChromeBadge.ForeColor = Color.ForestGreen; var old = picScreen.Image; picScreen.Image = new Bitmap(frame); old?.Dispose(); });
+                            SafeUiUpdate(() => { var old = picScreen.Image; picScreen.Image = new Bitmap(frame); old?.Dispose(); });
                         }
                     }
                     else if (Encoding.UTF8.GetString(raw).StartsWith("ERR|NOT_ACTIVE"))
@@ -256,7 +256,7 @@ namespace DesktopChromeServer
                 File.WriteAllText(filePath, txt, Encoding.UTF8);
                 txtStatus.Text = $"전체저장 완료: {_clientId}\\{Path.GetFileName(filePath)} ({txt.Length}자)";
             }
-            else if (resp.Contains("OK|LAUNCHED")) { lblChromeBadge.Text = "[Chrome: 실행됨]"; lblChromeBadge.ForeColor = Color.ForestGreen; txtStatus.Text = "로그: 가상 Chrome 실행됨"; }
+            else if (resp.Contains("OK|LAUNCHED")) { txtStatus.Text = "로그: 가상 Chrome 실행됨"; }
             else if (resp.Contains("OK|CLOSED")) { lblChromeBadge.Text = "[Chrome: 종료됨]"; lblChromeBadge.ForeColor = Color.Crimson; txtStatus.Text = "로그: 창 종료 및 History 삭제됨"; }
             else { txtStatus.Text = $"로그: {resp}"; }
         }

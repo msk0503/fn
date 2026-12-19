@@ -34,6 +34,7 @@
 3. **전체 텍스트 저장 확인:** 원격 Chrome 제어 중 **`전체복사 저장`** 버튼을 누르면 서버 프로그램 위치 아래 `<클라이언트PC명>\<yyyyMMdd_HHmmss>.txt` 파일로 자동 저장됩니다.
 
 ## 5. 완료된 구현 이력 및 향후 예정(TODO)
+- [x] 에이전트 접속 시 및 브라우저 종료(`창 끄기 + 정리`) 후 대상 PC 전체 데스크톱 화면 실시간 모니터링 자동 전환
 - [x] Chrome 및 Microsoft Edge(`msedge.exe`) 듀얼 지원 및 기본 데스크톱 Chrome 실행 여부에 따른 하이브리드 분기(가상 데스크톱 격리 vs 투명 레이어드(WS_EX_LAYERED Alpha=1, 클릭 통과) 새 창 숨김) 및 UIAutomation 전체 노드 순회 텍스트 추출(CopyAllPageText) 및 ScrollPattern 격리 스크롤 적용
 - [x] 자식 프로세스(`--type=`) 필터링 및 비동기 WMI 감시로 교착 상태(Deadlock) 해결
 - [x] DPI 인식(`SetProcessDPIAware`) 및 `1280x800` 고정으로 캡처 화면 잘림 해결

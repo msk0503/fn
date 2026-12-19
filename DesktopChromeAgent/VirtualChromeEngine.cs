@@ -103,10 +103,11 @@ namespace DesktopChromeAgent
 
         public byte[] CaptureJpeg(long quality = 75L)
         {
-            if (!IsActive) return null;
+            if (!IsActive) return CaptureDesktopJpeg(quality);
+
             GetWindowRect(_chromeTopHwnd, out RECT rect);
             int w = rect.Right - rect.Left, h = rect.Bottom - rect.Top;
-            if (w <= 0 || h <= 0) return null;
+            if (w <= 0 || h <= 0) return CaptureDesktopJpeg(quality);
 
             using (Bitmap bmp = new Bitmap(w, h))
             {
@@ -117,14 +118,38 @@ namespace DesktopChromeAgent
                     PrintWindow(_chromeTopHwnd, hdc, PW_RENDERFULLCONTENT);
                     g.ReleaseHdc(hdc);
                 }
-                using (MemoryStream ms = new MemoryStream())
+                return EncodeJpeg(bmp, quality);
+            }
+        }
+
+        private byte[] CaptureDesktopJpeg(long quality)
+        {
+            try
+            {
+                var bounds = System.Windows.Forms.Screen.PrimaryScreen.Bounds;
+                if (bounds.Width <= 0 || bounds.Height <= 0) return null;
+
+                using (Bitmap bmp = new Bitmap(bounds.Width, bounds.Height, PixelFormat.Format24bppRgb))
                 {
-                    ImageCodecInfo enc = ImageCodecInfo.GetImageDecoders().First(c => c.FormatID == ImageFormat.Jpeg.Guid);
-                    EncoderParameters ep = new EncoderParameters(1);
-                    ep.Param[0] = new EncoderParameter(System.Drawing.Imaging.Encoder.Quality, quality);
-                    bmp.Save(ms, enc, ep);
-                    return ms.ToArray();
+                    using (Graphics g = Graphics.FromImage(bmp))
+                    {
+                        g.CopyFromScreen(bounds.X, bounds.Y, 0, 0, bounds.Size, CopyPixelOperation.SourceCopy);
+                    }
+                    return EncodeJpeg(bmp, quality);
                 }
+            }
+            catch { return null; }
+        }
+
+        private byte[] EncodeJpeg(Bitmap bmp, long quality)
+        {
+            using (MemoryStream ms = new MemoryStream())
+            {
+                ImageCodecInfo enc = ImageCodecInfo.GetImageDecoders().First(c => c.FormatID == ImageFormat.Jpeg.Guid);
+                EncoderParameters ep = new EncoderParameters(1);
+                ep.Param[0] = new EncoderParameter(System.Drawing.Imaging.Encoder.Quality, quality);
+                bmp.Save(ms, enc, ep);
+                return ms.ToArray();
             }
         }
 
