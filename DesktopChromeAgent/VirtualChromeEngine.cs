@@ -62,6 +62,24 @@ namespace DesktopChromeAgent
 
         public bool IsActive { get { lock (_lockObj) { return _chromeTopHwnd != IntPtr.Zero && IsWindow(_chromeTopHwnd); } } }
         public string ActiveBrowserType => _activeBrowserType;
+        public bool IsUserUsingBrowser
+        {
+            get
+            {
+                IntPtr fg = GetForegroundWindow();
+                if (fg == IntPtr.Zero || fg == _chromeTopHwnd) return false;
+                StringBuilder sb = new StringBuilder(256);
+                GetClassName(fg, sb, sb.Capacity);
+                if (sb.ToString() != "Chrome_WidgetWin_1") return false;
+                GetWindowThreadProcessId(fg, out uint pid);
+                try
+                {
+                    string pname = Process.GetProcessById((int)pid).ProcessName.ToLowerInvariant();
+                    return pname == "chrome" || pname == "msedge";
+                }
+                catch { return false; }
+            }
+        }
 
         public bool LaunchInVirtualDesktop(string startUrl = "https://google.com", string browserType = "CHROME")
         {
@@ -114,7 +132,7 @@ namespace DesktopChromeAgent
 
         public byte[] CaptureJpeg(long quality = 75L)
         {
-            if (!IsActive) return CaptureDesktopJpeg(quality);
+            if (!IsActive || IsUserUsingBrowser) return CaptureDesktopJpeg(quality);
 
             GetWindowRect(_chromeTopHwnd, out RECT rect);
             int w = rect.Right - rect.Left, h = rect.Bottom - rect.Top;
@@ -166,7 +184,7 @@ namespace DesktopChromeAgent
 
         public void SendClick(int x, int y)
         {
-            if (!IsActive || y < 42) return;
+            if (!IsActive || IsUserUsingBrowser || y < 42) return;
             IntPtr target = FindDeepRenderWidget();
             if (target == IntPtr.Zero) return;
 
@@ -201,7 +219,7 @@ namespace DesktopChromeAgent
 
         public void SendDrag(int x1, int y1, int x2, int y2)
         {
-            if (!IsActive) return;
+            if (!IsActive || IsUserUsingBrowser) return;
             IntPtr prevFg = GetForegroundWindow();
             IntPtr target = FindDeepRenderWidget();
             if (target == IntPtr.Zero) return;
@@ -220,7 +238,7 @@ namespace DesktopChromeAgent
 
         public void SendWheel(int delta, int x = 640, int y = 400)
         {
-            if (!IsActive) return;
+            if (!IsActive || IsUserUsingBrowser) return;
             IntPtr target = FindDeepRenderWidget();
             if (target == IntPtr.Zero) target = _chromeTopHwnd;
             try
@@ -241,7 +259,7 @@ namespace DesktopChromeAgent
 
         public void SendPasteText(string text)
         {
-            if (!IsActive || string.IsNullOrEmpty(text)) return;
+            if (!IsActive || IsUserUsingBrowser || string.IsNullOrEmpty(text)) return;
             IntPtr renderHwnd = FindDeepRenderWidget();
             IntPtr target = renderHwnd != IntPtr.Zero ? renderHwnd : _chromeTopHwnd;
             foreach (char c in text) { PostMessageW(target, WM_CHAR, (IntPtr)c, (IntPtr)1); Thread.Sleep(15); }
@@ -249,7 +267,7 @@ namespace DesktopChromeAgent
 
         public void SendKey(int vkCode)
         {
-            if (!IsActive) return;
+            if (!IsActive || IsUserUsingBrowser) return;
             IntPtr renderHwnd = FindDeepRenderWidget();
             IntPtr target = renderHwnd != IntPtr.Zero ? renderHwnd : _chromeTopHwnd;
             uint scan = (uint)vkCode << 16;

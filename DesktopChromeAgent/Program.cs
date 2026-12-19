@@ -70,7 +70,7 @@ namespace DesktopChromeAgent
                                     switch (cmd)
                                     {
                                         case "PING":
-                                            string alertTag = userAlertPending ? $"|USER_ALERT_{alertBrowser}" : ""; userAlertPending = false; PacketCrypto.SendEncryptedString(ns, (engine.IsActive ? "PONG|CHROME_ACTIVE" : "PONG|CHROME_IDLE") + alertTag);
+                                            string alertTag = userAlertPending ? $"|USER_ALERT_{alertBrowser}" : ""; userAlertPending = false; string stateStr = engine.IsUserUsingBrowser ? "PONG|USER_BUSY" : (engine.IsActive ? "PONG|CHROME_ACTIVE" : "PONG|CHROME_IDLE"); PacketCrypto.SendEncryptedString(ns, stateStr + alertTag);
                                             break;
                                         case "LAUNCH":
                                             string url = parts.Length > 1 ? parts[1] : "https://google.com"; string bType = parts.Length > 2 ? parts[2] : "CHROME"; bool ok = engine.LaunchInVirtualDesktop(url, bType);
