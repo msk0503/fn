@@ -184,32 +184,49 @@ namespace DesktopChromeAgent
 
         public void SendClick(int x, int y)
         {
-            if (!IsActive || IsUserUsingBrowser || y < 42) return;
-            IntPtr target = FindDeepRenderWidget();
-            if (target == IntPtr.Zero) return;
+            if (!IsActive || IsUserUsingBrowser) return;
+            IntPtr renderHwnd = FindDeepRenderWidget();
+            IntPtr target = (y < 85 || renderHwnd == IntPtr.Zero) ? _chromeTopHwnd : renderHwnd;
 
-            POINT pt = new POINT { X = x, Y = y };
-            ClientToScreen(_chromeTopHwnd, ref pt);
-
-            // 1순위: 포커스(커서)를 전혀 건드리지 않는 UIAutomation 직접 요소 실행(Invoke / Focus)
-            try
+            // 웹페이지 본문(y >= 85)일 때만 UIAutomation 요소 직접 클릭 우선 시도
+            if (target != _chromeTopHwnd)
             {
-                AutomationElement el = AutomationElement.FromPoint(new System.Windows.Point(pt.X, pt.Y));
-                if (el != null)
+                try
                 {
-                    if (el.TryGetCurrentPattern(InvokePattern.Pattern, out object invObj) && invObj is InvokePattern inv)
-                    { inv.Invoke(); return; }
-                    if (el.TryGetCurrentPattern(SelectionItemPattern.Pattern, out object selObj) && selObj is SelectionItemPattern sel)
-                    { sel.Select(); return; }
+                    POINT scrPt = new POINT { X = x, Y = y };
+                    ClientToScreen(_chromeTopHwnd, ref scrPt);
+                    AutomationElement hiddenRoot = AutomationElement.FromHandle(_chromeTopHwnd);
+                    if (hiddenRoot != null)
+                    {
+                        AutomationElement best = null;
+                        double minArea = double.MaxValue;
+                        foreach (AutomationElement el in hiddenRoot.FindAll(TreeScope.Descendants, Condition.TrueCondition))
+                        {
+                            try
+                            {
+                                var r = el.Current.BoundingRectangle;
+                                if (!r.IsEmpty && r.Contains(scrPt.X, scrPt.Y) && r.Width * r.Height > 0 && r.Width * r.Height < minArea)
+                                { minArea = r.Width * r.Height; best = el; }
+                            }
+                            catch { }
+                        }
+                        if (best != null && best.TryGetCurrentPattern(InvokePattern.Pattern, out object invObj) && invObj is InvokePattern inv)
+                        { inv.Invoke(); return; }
+                    }
                 }
+                catch { }
             }
-            catch { }
 
-            // 2순위: 일반 영역 클릭 시 SetForegroundWindow 호출 없이 렌더링 위젯에만 백그라운드 좌표 전달
-            ScreenToClient(target, ref pt);
-            if (pt.Y < 0) pt.Y = 5;
-            IntPtr lp = (IntPtr)((pt.Y << 16) | (pt.X & 0xFFFF));
-
+            // 상단 탭 바(+ 새 탭)·주소창(y < 85) 또는 일반 본문 좌표 클릭 전송
+            int tx = x, ty = y;
+            if (target != _chromeTopHwnd)
+            {
+                POINT pt = new POINT { X = x, Y = y };
+                ClientToScreen(_chromeTopHwnd, ref pt);
+                ScreenToClient(target, ref pt);
+                tx = pt.X; ty = pt.Y;
+            }
+            IntPtr lp = (IntPtr)((ty << 16) | (tx & 0xFFFF));
             PostMessage(target, WM_MOUSEMOVE, IntPtr.Zero, lp);
             Thread.Sleep(15);
             PostMessage(target, WM_LBUTTONDOWN, (IntPtr)1, lp);
@@ -261,18 +278,25 @@ namespace DesktopChromeAgent
         {
             if (!IsActive || IsUserUsingBrowser || string.IsNullOrEmpty(text)) return;
             IntPtr renderHwnd = FindDeepRenderWidget();
-            IntPtr target = renderHwnd != IntPtr.Zero ? renderHwnd : _chromeTopHwnd;
-            foreach (char c in text) { PostMessageW(target, WM_CHAR, (IntPtr)c, (IntPtr)1); Thread.Sleep(15); }
+            foreach (char c in text)
+            {
+                PostMessageW(_chromeTopHwnd, WM_CHAR, (IntPtr)c, (IntPtr)1);
+                if (renderHwnd != IntPtr.Zero && renderHwnd != _chromeTopHwnd)
+                    PostMessageW(renderHwnd, WM_CHAR, (IntPtr)c, (IntPtr)1);
+                Thread.Sleep(15);
+            }
         }
 
         public void SendKey(int vkCode)
         {
             if (!IsActive || IsUserUsingBrowser) return;
             IntPtr renderHwnd = FindDeepRenderWidget();
-            IntPtr target = renderHwnd != IntPtr.Zero ? renderHwnd : _chromeTopHwnd;
             uint scan = (uint)vkCode << 16;
-            PostMessage(target, WM_KEYDOWN, (IntPtr)vkCode, (IntPtr)(1 | scan)); Thread.Sleep(20);
-            PostMessage(target, WM_KEYUP, (IntPtr)vkCode, (IntPtr)(1 | scan | 0xC0000000));
+            PostMessage(_chromeTopHwnd, WM_KEYDOWN, (IntPtr)vkCode, (IntPtr)(1 | scan));
+            if (renderHwnd != IntPtr.Zero && renderHwnd != _chromeTopHwnd) PostMessage(renderHwnd, WM_KEYDOWN, (IntPtr)vkCode, (IntPtr)(1 | scan));
+            Thread.Sleep(20);
+            PostMessage(_chromeTopHwnd, WM_KEYUP, (IntPtr)vkCode, (IntPtr)(1 | scan | 0xC0000000));
+            if (renderHwnd != IntPtr.Zero && renderHwnd != _chromeTopHwnd) PostMessage(renderHwnd, WM_KEYUP, (IntPtr)vkCode, (IntPtr)(1 | scan | 0xC0000000));
         }
 
         public string CopyAllPageText()
