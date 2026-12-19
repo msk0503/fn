@@ -163,24 +163,36 @@ namespace DesktopChromeAgent
         public void SendClick(int x, int y)
         {
             if (!IsActive) return;
-            IntPtr prevFg = GetForegroundWindow();
             IntPtr target = FindDeepRenderWidget();
             if (target == IntPtr.Zero) return;
 
             POINT pt = new POINT { X = x, Y = y };
             ClientToScreen(_chromeTopHwnd, ref pt);
+
+            // 1순위: 포커스(커서)를 전혀 건드리지 않는 UIAutomation 직접 요소 실행(Invoke / Focus)
+            try
+            {
+                AutomationElement el = AutomationElement.FromPoint(new System.Windows.Point(pt.X, pt.Y));
+                if (el != null)
+                {
+                    if (el.TryGetCurrentPattern(InvokePattern.Pattern, out object invObj) && invObj is InvokePattern inv)
+                    { inv.Invoke(); return; }
+                    if (el.TryGetCurrentPattern(SelectionItemPattern.Pattern, out object selObj) && selObj is SelectionItemPattern sel)
+                    { sel.Select(); return; }
+                }
+            }
+            catch { }
+
+            // 2순위: 일반 영역 클릭 시 SetForegroundWindow 호출 없이 렌더링 위젯에만 백그라운드 좌표 전달
             ScreenToClient(target, ref pt);
             if (pt.Y < 0) pt.Y = 5;
-
             IntPtr lp = (IntPtr)((pt.Y << 16) | (pt.X & 0xFFFF));
+
             PostMessage(target, WM_MOUSEMOVE, IntPtr.Zero, lp);
             Thread.Sleep(15);
             PostMessage(target, WM_LBUTTONDOWN, (IntPtr)1, lp);
             Thread.Sleep(20);
             PostMessage(target, WM_LBUTTONUP, IntPtr.Zero, lp);
-
-            if (prevFg != IntPtr.Zero && prevFg != _chromeTopHwnd && GetForegroundWindow() == _chromeTopHwnd)
-                SetForegroundWindow(prevFg);
         }
 
         public void SendDrag(int x1, int y1, int x2, int y2)
@@ -199,8 +211,7 @@ namespace DesktopChromeAgent
             PostMessage(target, WM_MOUSEMOVE, (IntPtr)1, lp2); Thread.Sleep(20);
             PostMessage(target, WM_LBUTTONUP, IntPtr.Zero, lp2);
 
-            if (prevFg != IntPtr.Zero && prevFg != _chromeTopHwnd && GetForegroundWindow() == _chromeTopHwnd)
-                SetForegroundWindow(prevFg);
+            
         }
 
         public void SendWheel(int delta, int x = 640, int y = 400)
