@@ -390,12 +390,35 @@ namespace DesktopChromeAgent
             try
             {
                 IntPtr target = FindDeepRenderWidget();
-                if (target == IntPtr.Zero) return;
-                POINT pt = new POINT { X = x, Y = y };
-                ClientToScreen(target, ref pt);
-                IntPtr lParam = (IntPtr)((pt.Y << 16) | (pt.X & 0xFFFF));
-                IntPtr wParam = (IntPtr)((delta << 16) & 0xFFFF0000);
-                PostMessage(target, WM_MOUSEWHEEL, wParam, lParam);
+                if (target == IntPtr.Zero) target = _chromeTopHwnd;
+
+                // 1순위: UI Automation ScrollPattern으로 포커스/마우스 무관하게 숨김 창 내부만 직접 스크롤
+                bool scrolled = false;
+                try
+                {
+                    AutomationElement el = AutomationElement.FromHandle(target);
+                    if (el != null)
+                    {
+                        var scrollEl = el.TryGetCurrentPattern(ScrollPattern.Pattern, out object p) ? el :
+                            el.FindFirst(TreeScope.Descendants, new PropertyCondition(AutomationElement.IsScrollPatternAvailableProperty, true));
+                        if (scrollEl != null && scrollEl.TryGetCurrentPattern(ScrollPattern.Pattern, out object spObj) && spObj is ScrollPattern sp && sp.Current.VerticallyScrollable)
+                        {
+                            sp.ScrollVertical(delta > 0 ? ScrollAmount.SmallDecrement : ScrollAmount.SmallIncrement);
+                            scrolled = true;
+                        }
+                    }
+                }
+                catch { }
+
+                // 2순위 폴백: ScrollPattern 미지원 페이지일 경우 숨김 렌더링 창에만 PageUp(0x21)/PageDown(0x22) 전송
+                if (!scrolled)
+                {
+                    int vk = delta > 0 ? 0x21 : 0x22;
+                    uint scan = (uint)vk << 16;
+                    PostMessage(target, WM_KEYDOWN, (IntPtr)vk, (IntPtr)(1 | scan));
+                    Thread.Sleep(20);
+                    PostMessage(target, WM_KEYUP, (IntPtr)vk, (IntPtr)(1 | scan | 0xC0000000));
+                }
             }
             finally { if (useVirtDesk) SetThreadDesktop(_hOriginalDesktop); }
         }
