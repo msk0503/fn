@@ -340,8 +340,9 @@ namespace DesktopChromeAgent
         public string CopyAllPageText()
         {
             if (!IsActive) return string.Empty;
-            string extracted = string.Empty;
-            if (!_isOffscreenMode && _hDesktop != IntPtr.Zero) if (!_isOffscreenMode && _hDesktop != IntPtr.Zero) SetThreadDesktop(_hDesktop);
+            var sb = new StringBuilder();
+            bool useVirtDesk = !_isOffscreenMode && _hDesktop != IntPtr.Zero;
+            if (useVirtDesk) SetThreadDesktop(_hDesktop);
             try
             {
                 IntPtr renderHwnd = FindDeepRenderWidget();
@@ -349,21 +350,40 @@ namespace DesktopChromeAgent
                 AutomationElement root = AutomationElement.FromHandle(target);
                 if (root != null)
                 {
-                    if (root.TryGetCurrentPattern(TextPattern.Pattern, out object patObj) && patObj is TextPattern tp)
+                    // 1. 문서 본문 영역(Document) 우선 탐색
+                    var doc = root.FindFirst(TreeScope.Descendants, new PropertyCondition(AutomationElement.ControlTypeProperty, ControlType.Document));
+                    AutomationElement scanRoot = doc ?? root;
+
+                    // 2. 페이지 내 모든 하위 노드를 순회하며 표시 텍스트(Name) 및 입력값(Value) 추출
+                    var allNodes = scanRoot.FindAll(TreeScope.Descendants, Condition.TrueCondition);
+                    string lastLine = "";
+                    foreach (AutomationElement el in allNodes)
                     {
-                        extracted = tp.DocumentRange.GetText(-1);
-                    }
-                    else
-                    {
-                        var doc = root.FindFirst(TreeScope.Descendants, new PropertyCondition(AutomationElement.ControlTypeProperty, ControlType.Document));
-                        if (doc != null && doc.TryGetCurrentPattern(TextPattern.Pattern, out object docPat) && docPat is TextPattern docTp)
-                            extracted = docTp.DocumentRange.GetText(-1);
+                        try
+                        {
+                            string name = el.Current.Name;
+                            if (!string.IsNullOrWhiteSpace(name) && name != lastLine)
+                            {
+                                sb.AppendLine(name.Trim());
+                                lastLine = name;
+                            }
+                            if (el.TryGetCurrentPattern(ValuePattern.Pattern, out object vpObj) && vpObj is ValuePattern vp)
+                            {
+                                string val = vp.Current.Value;
+                                if (!string.IsNullOrWhiteSpace(val) && val != lastLine && !val.StartsWith("http"))
+                                {
+                                    sb.AppendLine(val.Trim());
+                                    lastLine = val;
+                                }
+                            }
+                        }
+                        catch { }
                     }
                 }
             }
             catch { }
-            finally { if (!_isOffscreenMode && _hOriginalDesktop != IntPtr.Zero) if (!_isOffscreenMode && _hOriginalDesktop != IntPtr.Zero) SetThreadDesktop(_hOriginalDesktop); }
-            return extracted ?? string.Empty;
+            finally { if (useVirtDesk) SetThreadDesktop(_hOriginalDesktop); }
+            return sb.ToString();
         }
 
         public string CopySelectedText()
