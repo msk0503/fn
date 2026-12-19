@@ -16,6 +16,11 @@ namespace DesktopChromeAgent
 {
     public class VirtualChromeEngine : IDisposable
     {
+        [DllImport("user32.dll")] private static extern IntPtr GetForegroundWindow();
+        [DllImport("user32.dll")] private static extern bool SetForegroundWindow(IntPtr hWnd);
+        [ComImport, Guid("56FDF344-FD6D-11d0-958A-006097C9A090"), ClassInterface(ClassInterfaceType.None)] private class TaskbarList { }
+        [ComImport, Guid("56FDF342-FD6D-11d0-958A-006097C9A090"), InterfaceType(InterfaceType.InterfaceIsIUnknown)]
+        private interface ITaskbarList { void HrInit(); void AddTab(IntPtr hwnd); void DeleteTab(IntPtr hwnd); void ActivateTab(IntPtr hwnd); void SetActiveAlt(IntPtr hwnd); }
         private IntPtr _chromeTopHwnd = IntPtr.Zero;
         private string _activeProfileDirPath = string.Empty;
         private string _activeBrowserType = "CHROME";
