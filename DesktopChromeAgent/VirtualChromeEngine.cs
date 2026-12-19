@@ -277,12 +277,9 @@ namespace DesktopChromeAgent
         public void SendPasteText(string text)
         {
             if (!IsActive || IsUserUsingBrowser || string.IsNullOrEmpty(text)) return;
-            IntPtr renderHwnd = FindDeepRenderWidget();
             foreach (char c in text)
             {
                 PostMessageW(_chromeTopHwnd, WM_CHAR, (IntPtr)c, (IntPtr)1);
-                if (renderHwnd != IntPtr.Zero && renderHwnd != _chromeTopHwnd)
-                    PostMessageW(renderHwnd, WM_CHAR, (IntPtr)c, (IntPtr)1);
                 Thread.Sleep(15);
             }
         }
@@ -290,13 +287,10 @@ namespace DesktopChromeAgent
         public void SendKey(int vkCode)
         {
             if (!IsActive || IsUserUsingBrowser) return;
-            IntPtr renderHwnd = FindDeepRenderWidget();
             uint scan = (uint)vkCode << 16;
             PostMessage(_chromeTopHwnd, WM_KEYDOWN, (IntPtr)vkCode, (IntPtr)(1 | scan));
-            if (renderHwnd != IntPtr.Zero && renderHwnd != _chromeTopHwnd) PostMessage(renderHwnd, WM_KEYDOWN, (IntPtr)vkCode, (IntPtr)(1 | scan));
             Thread.Sleep(20);
             PostMessage(_chromeTopHwnd, WM_KEYUP, (IntPtr)vkCode, (IntPtr)(1 | scan | 0xC0000000));
-            if (renderHwnd != IntPtr.Zero && renderHwnd != _chromeTopHwnd) PostMessage(renderHwnd, WM_KEYUP, (IntPtr)vkCode, (IntPtr)(1 | scan | 0xC0000000));
         }
 
         public string CopyAllPageText()
