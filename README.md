@@ -34,6 +34,7 @@
 3. **전체 텍스트 저장 확인:** 원격 Chrome 제어 중 **`전체복사 저장`** 버튼을 누르면 서버 프로그램 위치 아래 `<클라이언트PC명>\<yyyyMMdd_HHmmss>.txt` 파일로 자동 저장됩니다.
 
 ## 5. 완료된 구현 이력 및 향후 예정(TODO)
+- [x] 투명 레이어드 창 활성 상태에서 재실행(LAUNCH) 시 현재 탭 주소창(Ctrl+L)으로 URL 이동 및 상단 탭 바(+) 오작동 클릭 차단
 - [x] ITaskbarList COM 연동으로 작업 표시줄 아이콘 완전 제거 및 UIAutomation 직접 요소 실행(InvokePattern) 및 SetForegroundWindow 제거로 사용자 타이핑 커서 보존
 - [x] 에이전트 접속 시 및 브라우저 종료(`창 끄기 + 정리`) 후 대상 PC 전체 데스크톱 화면 실시간 모니터링 자동 전환
 - [x] Chrome 및 Microsoft Edge(`msedge.exe`) 듀얼 지원 및 기본 데스크톱 Chrome 실행 여부에 따른 하이브리드 분기(가상 데스크톱 격리 vs 투명 레이어드(WS_EX_LAYERED Alpha=1, 클릭 통과) 새 창 숨김) 및 UIAutomation 전체 노드 순회 텍스트 추출(CopyAllPageText) 및 ScrollPattern 격리 스크롤 적용

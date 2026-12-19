@@ -67,7 +67,11 @@ namespace DesktopChromeAgent
         {
             lock (_lockObj)
             {
-                if (IsActive) return true;
+                if (IsActive)
+                {
+                    NavigateInCurrentTab(startUrl);
+                    return true;
+                }
                 bool isEdge = browserType.Equals("EDGE", StringComparison.OrdinalIgnoreCase);
                 _activeBrowserType = isEdge ? "EDGE" : "CHROME";
 
@@ -162,7 +166,7 @@ namespace DesktopChromeAgent
 
         public void SendClick(int x, int y)
         {
-            if (!IsActive) return;
+            if (!IsActive || y < 42) return;
             IntPtr target = FindDeepRenderWidget();
             if (target == IntPtr.Zero) return;
 
@@ -310,6 +314,24 @@ namespace DesktopChromeAgent
                 SetWindowPos(hwnd, IntPtr.Zero, 0, 0, 1280, 800, 0x0004 | 0x0010);
                 PostMessage(hwnd, WM_CLOSE, IntPtr.Zero, IntPtr.Zero);
             }
+        }
+
+        private void NavigateInCurrentTab(string url)
+        {
+            if (_chromeTopHwnd == IntPtr.Zero || !IsWindow(_chromeTopHwnd) || string.IsNullOrWhiteSpace(url)) return;
+            PostMessage(_chromeTopHwnd, WM_KEYDOWN, (IntPtr)0x11, (IntPtr)(1 | (0x1D << 16)));
+            PostMessage(_chromeTopHwnd, WM_KEYDOWN, (IntPtr)0x4C, (IntPtr)(1 | (0x26 << 16)));
+            PostMessage(_chromeTopHwnd, WM_KEYUP, (IntPtr)0x4C, (IntPtr)(1 | (0x26 << 16) | 0xC0000000));
+            PostMessage(_chromeTopHwnd, WM_KEYUP, (IntPtr)0x11, (IntPtr)(1 | (0x1D << 16) | 0xC0000000));
+            Thread.Sleep(60);
+
+            foreach (char c in url)
+            {
+                PostMessageW(_chromeTopHwnd, WM_CHAR, (IntPtr)c, (IntPtr)1);
+                Thread.Sleep(10);
+            }
+            PostMessage(_chromeTopHwnd, WM_KEYDOWN, (IntPtr)0x0D, (IntPtr)(1 | (0x1C << 16)));
+            PostMessage(_chromeTopHwnd, WM_KEYUP, (IntPtr)0x0D, (IntPtr)(1 | (0x1C << 16) | 0xC0000000));
         }
 
         private IntPtr FindDeepRenderWidget()
