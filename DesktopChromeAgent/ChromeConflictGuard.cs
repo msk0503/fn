@@ -1,7 +1,6 @@
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
-using System.IO;
 using System.Management;
 using System.Threading;
 
@@ -10,16 +9,19 @@ namespace DesktopChromeAgent
     public class ChromeConflictGuard : IDisposable
     {
         private ManagementEventWatcher _wmiWatcher;
-        private readonly Func<bool> _isHiddenChromeActive;
+        private readonly Func<bool> _isHiddenBrowserActive;
+        private readonly string _targetExeName;
         private readonly HashSet<int> _knownPids = new HashSet<int>();
         public event Action OnUserChromeDetected;
 
-        public ChromeConflictGuard(Func<bool> isHiddenChromeActive)
+        public ChromeConflictGuard(Func<bool> isHiddenBrowserActive, string targetExeName = "chrome.exe")
         {
-            _isHiddenChromeActive = isHiddenChromeActive;
+            _isHiddenBrowserActive = isHiddenBrowserActive;
+            _targetExeName = targetExeName;
             try
             {
-                foreach (var p in Process.GetProcessesByName("chrome"))
+                string procName = System.IO.Path.GetFileNameWithoutExtension(_targetExeName);
+                foreach (var p in Process.GetProcessesByName(procName))
                     _knownPids.Add(p.Id);
             }
             catch { }
@@ -29,7 +31,7 @@ namespace DesktopChromeAgent
         {
             try
             {
-                string query = "SELECT * FROM __InstanceCreationEvent WITHIN 0.5 WHERE TargetInstance ISA 'Win32_Process' AND TargetInstance.Name = 'chrome.exe'";
+                string query = $"SELECT * FROM __InstanceCreationEvent WITHIN 0.5 WHERE TargetInstance ISA 'Win32_Process' AND TargetInstance.Name = '{_targetExeName}'";
                 _wmiWatcher = new ManagementEventWatcher(new ManagementScope(@"\\.\root\cimv2"), new EventQuery(query));
                 _wmiWatcher.EventArrived += (s, e) =>
                 {
@@ -56,7 +58,7 @@ namespace DesktopChromeAgent
             {
                 try
                 {
-                    using (var searcher = new ManagementObjectSearcher("SELECT ProcessId, CommandLine FROM Win32_Process WHERE Name = 'chrome.exe'"))
+                    using (var searcher = new ManagementObjectSearcher($"SELECT ProcessId, CommandLine FROM Win32_Process WHERE Name = '{_targetExeName}'"))
                     {
                         foreach (ManagementObject obj in searcher.Get())
                         {
@@ -74,21 +76,10 @@ namespace DesktopChromeAgent
         private void CheckNewProcess(int pid, string cmdLine)
         {
             if (!_knownPids.Add(pid)) return;
-            if (!_isHiddenChromeActive()) return;
+            if (!_isHiddenBrowserActive()) return;
             if (cmdLine.IndexOf("--type=", StringComparison.OrdinalIgnoreCase) >= 0) return;
 
             OnUserChromeDetected?.Invoke();
-        }
-
-        public static void DeleteChromeHistoryFiles(string profileDir)
-        {
-            if (string.IsNullOrEmpty(profileDir) || !Directory.Exists(profileDir)) return;
-            string[] targets = { "History", "History-journal", "History-wal", "History-shm", "Visited Links", "Top Sites", "Top Sites-journal" };
-            foreach (string f in targets)
-            {
-                string p = Path.Combine(profileDir, f);
-                for (int i = 0; i < 4; i++) { try { if (File.Exists(p)) File.Delete(p); break; } catch { Thread.Sleep(100); } }
-            }
         }
 
         public void Dispose()

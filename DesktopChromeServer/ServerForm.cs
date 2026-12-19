@@ -12,7 +12,7 @@ namespace DesktopChromeServer
     public class ServerForm : Form
     {
         private TextBox txtPort, txtUrl, txtSendText, txtStatus;
-        private Button btnStartServer, btnGenCfg, btnLaunch, btnCloseClean, btnDisconnectExit, btnSendText, btnEnter, btnBackspace, btnCopySel, btnCopyAllSave, btnPasteKor, btnWUp, btnWDown;
+        private Button btnStartServer, btnGenCfg, btnLaunch, btnLaunchEdge, btnCloseClean, btnDisconnectExit, btnSendText, btnEnter, btnBackspace, btnCopySel, btnCopyAllSave, btnPasteKor, btnWUp, btnWDown;
         private CheckBox chkAutoStream;
         private Label lblConnBadge, lblChromeBadge;
         private PictureBox picScreen;
@@ -50,11 +50,14 @@ namespace DesktopChromeServer
             lblChromeBadge = new Label { Text = "[Chrome: 미실행]", Left = 346, Top = 12, Width = 128, Font = new Font("맑은 고딕", 9f, FontStyle.Bold), ForeColor = Color.DimGray };
 
             Label lblU = new Label { Text = "URL:", Left = 478, Top = 14, Width = 34 };
-            txtUrl = new TextBox { Text = "https://google.com", Left = 514, Top = 10, Width = 185 };
-            btnLaunch = new Button { Text = "가상 Chrome 실행", Left = 704, Top = 9, Width = 115, Enabled = false };
-            btnLaunch.Click += (s, e) => SendCommandAsync($"LAUNCH|{txtUrl.Text.Trim()}");
+            txtUrl = new TextBox { Text = "https://google.com", Left = 514, Top = 10, Width = 145 };
+            btnLaunch = new Button { Text = "Chrome 실행", Left = 664, Top = 9, Width = 78, Enabled = false };
+            btnLaunch.Click += (s, e) => SendCommandAsync($"LAUNCH|{txtUrl.Text.Trim()}|CHROME");
 
-            btnCloseClean = new Button { Text = "창 끄기 + History 삭제", Left = 824, Top = 9, Width = 140, Enabled = false };
+            btnLaunchEdge = new Button { Text = "Edge 실행", Left = 746, Top = 9, Width = 72, Enabled = false, BackColor = Color.LightCyan };
+            btnLaunchEdge.Click += (s, e) => SendCommandAsync($"LAUNCH|{txtUrl.Text.Trim()}|EDGE");
+
+            btnCloseClean = new Button { Text = "창 끄기 + 정리", Left = 824, Top = 9, Width = 140, Enabled = false };
             btnCloseClean.Click += (s, e) => SendCommandAsync("CLOSE");
 
             chkAutoStream = new CheckBox { Text = "실시간 화면", Left = 970, Top = 12, Width = 92, Enabled = false };
@@ -89,7 +92,7 @@ namespace DesktopChromeServer
             btnDisconnectExit = new Button { Text = "연결 해제 (클라이언트 종료)", Left = 782, Top = 45, Width = 185, Enabled = false, BackColor = Color.MistyRose, Font = new Font("맑은 고딕", 9f, FontStyle.Bold) };
             btnDisconnectExit.Click += BtnDisconnectExit_Click;
 
-            topPanel.Controls.AddRange(new Control[] { lblP, txtPort, btnStartServer, btnGenCfg, lblConnBadge, lblChromeBadge, lblU, txtUrl, btnLaunch, btnCloseClean, chkAutoStream, txtStatus, lblT, txtSendText, btnSendText, btnEnter, btnBackspace, btnCopySel, btnCopyAllSave, btnPasteKor, btnWUp, btnWDown, btnDisconnectExit });
+            topPanel.Controls.AddRange(new Control[] { lblP, txtPort, btnStartServer, btnGenCfg, lblConnBadge, lblChromeBadge, lblU, txtUrl, btnLaunch, btnLaunchEdge, btnCloseClean, chkAutoStream, txtStatus, lblT, txtSendText, btnSendText, btnEnter, btnBackspace, btnCopySel, btnCopyAllSave, btnPasteKor, btnWUp, btnWDown, btnDisconnectExit });
 
             picScreen = new PictureBox { Dock = DockStyle.Fill, BackColor = Color.Black, SizeMode = PictureBoxSizeMode.StretchImage };
             picScreen.MouseDown += (s, e) => { ActiveControl = null; if (e.Button == MouseButtons.Left) { _dragStart = e.Location; _isDragging = true; } };
@@ -183,7 +186,7 @@ namespace DesktopChromeServer
                     byte[] raw = PacketCrypto.ReceiveDecrypted(_stream);
                     if (raw == null) throw new IOException();
                     string pong = Encoding.UTF8.GetString(raw);
-                    SafeUiUpdate(() => { lblConnBadge.Text = "● 연결됨"; lblConnBadge.ForeColor = Color.ForestGreen; if (pong.Contains("USER_ALERT")) { txtStatus.Text = "⚠ 알림: 대상 PC 사용자가 일반 Chrome을 실행했습니다 (원격 제어 정상 유지 중)"; txtStatus.BackColor = Color.Moccasin; } lblChromeBadge.Text = pong.Contains("ACTIVE") ? "[Chrome: 실행됨]" : "[Chrome: 미실행]"; lblChromeBadge.ForeColor = pong.Contains("ACTIVE") ? Color.ForestGreen : Color.DimGray; });
+                    SafeUiUpdate(() => { lblConnBadge.Text = "● 연결됨"; lblConnBadge.ForeColor = Color.ForestGreen; if (pong.Contains("USER_ALERT")) { string wb = pong.Contains("EDGE") ? "Edge" : "Chrome"; txtStatus.Text = $"⚠ 알림: 대상 PC 사용자가 {wb}를 실행했습니다 (원격 제어 유지 중)"; txtStatus.BackColor = Color.Moccasin; } lblChromeBadge.Text = pong.Contains("ACTIVE") ? "[Chrome: 실행됨]" : "[Chrome: 미실행]"; lblChromeBadge.ForeColor = pong.Contains("ACTIVE") ? Color.ForestGreen : Color.DimGray; });
                 }
                 catch { SafeUiUpdate(() => DisconnectAndResetUi("연결 끊김 (클라이언트 종료됨)")); }
             }
@@ -294,7 +297,7 @@ namespace DesktopChromeServer
 
         private void SetControlsEnabled(bool enabled)
         {
-            btnLaunch.Enabled = enabled; btnCloseClean.Enabled = enabled; chkAutoStream.Enabled = enabled;
+            btnLaunch.Enabled = enabled; btnLaunchEdge.Enabled = enabled; btnCloseClean.Enabled = enabled; chkAutoStream.Enabled = enabled;
             btnSendText.Enabled = enabled; btnEnter.Enabled = enabled; btnBackspace.Enabled = enabled;
             btnCopySel.Enabled = enabled; btnCopyAllSave.Enabled = enabled; btnPasteKor.Enabled = enabled;
             btnWUp.Enabled = enabled; btnWDown.Enabled = enabled; btnDisconnectExit.Enabled = enabled;

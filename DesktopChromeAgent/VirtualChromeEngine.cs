@@ -18,15 +18,17 @@ namespace DesktopChromeAgent
     {
         private IntPtr _chromeTopHwnd = IntPtr.Zero;
         private string _activeProfileDirPath = string.Empty;
+        private string _activeBrowserType = "CHROME";
         private ChromeConflictGuard _conflictGuard;
         private readonly object _lockObj = new object();
 
-        public event Action OnUserChromeAlert;
+        public event Action<string> OnUserBrowserAlert;
 
         private delegate bool EnumWindowsProc(IntPtr hWnd, IntPtr lParam);
         [DllImport("user32.dll")] private static extern bool EnumWindows(EnumWindowsProc lpEnumFunc, IntPtr lParam);
         [DllImport("user32.dll")] private static extern bool EnumChildWindows(IntPtr hWndParent, EnumWindowsProc lpEnumFunc, IntPtr lParam);
         [DllImport("user32.dll", CharSet = CharSet.Auto)] private static extern int GetClassName(IntPtr hWnd, StringBuilder lpClassName, int nMaxCount);
+        [DllImport("user32.dll")] private static extern uint GetWindowThreadProcessId(IntPtr hWnd, out uint lpdwProcessId);
         [DllImport("user32.dll")] private static extern bool IsWindowVisible(IntPtr hWnd);
         [DllImport("user32.dll")] private static extern bool IsWindow(IntPtr hWnd);
         [DllImport("user32.dll")] private static extern bool ShowWindow(IntPtr hWnd, int nCmdShow);
@@ -40,7 +42,6 @@ namespace DesktopChromeAgent
         [DllImport("user32.dll")] private static extern bool ClientToScreen(IntPtr hWnd, ref POINT lpPoint);
         [DllImport("user32.dll")] private static extern bool PostMessage(IntPtr hWnd, uint Msg, IntPtr wParam, IntPtr lParam);
         [DllImport("user32.dll", CharSet = CharSet.Unicode)] private static extern bool PostMessageW(IntPtr hWnd, uint Msg, IntPtr wParam, IntPtr lParam);
-        [DllImport("user32.dll")] private static extern void keybd_event(byte bVk, byte bScan, uint dwFlags, UIntPtr dwExtraInfo);
 
         [StructLayout(LayoutKind.Sequential)] public struct RECT { public int Left, Top, Right, Bottom; }
         [StructLayout(LayoutKind.Sequential)] private struct POINT { public int X; public int Y; }
@@ -53,34 +54,38 @@ namespace DesktopChromeAgent
         private const uint WM_CHAR = 0x0102;
         private const uint WM_KEYDOWN = 0x0100;
         private const uint WM_KEYUP = 0x0101;
-        private const int VK_CONTROL = 0x11;
 
         public bool IsActive { get { lock (_lockObj) { return _chromeTopHwnd != IntPtr.Zero && IsWindow(_chromeTopHwnd); } } }
+        public string ActiveBrowserType => _activeBrowserType;
 
-        public bool LaunchInVirtualDesktop(string startUrl = "https://google.com")
+        public bool LaunchInVirtualDesktop(string startUrl = "https://google.com", string browserType = "CHROME")
         {
             lock (_lockObj)
             {
                 if (IsActive) return true;
-                string chromeExe = FindChromeExecutable();
-                string profileName = GetLastUsedProfileName(out string fullProfilePath);
-                if (string.IsNullOrEmpty(chromeExe) || string.IsNullOrEmpty(profileName)) return false;
+                bool isEdge = browserType.Equals("EDGE", StringComparison.OrdinalIgnoreCase);
+                _activeBrowserType = isEdge ? "EDGE" : "CHROME";
+
+                string browserExe = FindBrowserExecutable(isEdge);
+                string profileName = GetLastUsedProfileName(isEdge, out string fullProfilePath);
+                if (string.IsNullOrEmpty(browserExe) || string.IsNullOrEmpty(profileName)) return false;
 
                 _activeProfileDirPath = fullProfilePath;
-                var existingWins = GetDefaultDesktopChromeWindows();
+                string procName = isEdge ? "msedge" : "chrome";
+                var existingWins = GetDesktopBrowserWindows(procName);
 
                 _conflictGuard?.Dispose();
-                _conflictGuard = new ChromeConflictGuard(() => IsActive);
-                _conflictGuard.OnUserChromeDetected += () => OnUserChromeAlert?.Invoke();
+                _conflictGuard = new ChromeConflictGuard(() => IsActive, isEdge ? "msedge.exe" : "chrome.exe");
+                _conflictGuard.OnUserChromeDetected += () => OnUserBrowserAlert?.Invoke(_activeBrowserType);
                 _conflictGuard.StartMonitoring();
 
                 string args = $"--profile-directory=\"{profileName}\" --disable-gpu --force-renderer-accessibility --disable-backgrounding-occluded-windows --disable-renderer-backgrounding --window-position=0,0 --window-size=1280,800 --new-window \"{startUrl}\"";
-                Process.Start(chromeExe, args);
+                Process.Start(browserExe, args);
 
                 for (int i = 0; i < 100; i++)
                 {
                     Thread.Sleep(30);
-                    var newWin = GetDefaultDesktopChromeWindows().FirstOrDefault(w => !existingWins.Contains(w));
+                    var newWin = GetDesktopBrowserWindows(procName).FirstOrDefault(w => !existingWins.Contains(w));
                     if (newWin != IntPtr.Zero)
                     {
                         _chromeTopHwnd = newWin;
@@ -131,10 +136,8 @@ namespace DesktopChromeAgent
             int tx = x, ty = y;
             if (target != _chromeTopHwnd) { POINT pt = new POINT { X = x, Y = y }; ClientToScreen(_chromeTopHwnd, ref pt); ScreenToClient(target, ref pt); tx = pt.X; ty = pt.Y; }
             IntPtr lp = (IntPtr)((ty << 16) | (tx & 0xFFFF));
-            PostMessage(target, WM_MOUSEMOVE, IntPtr.Zero, lp);
-            Thread.Sleep(20);
-            PostMessage(target, WM_LBUTTONDOWN, (IntPtr)1, lp);
-            Thread.Sleep(30);
+            PostMessage(target, WM_MOUSEMOVE, IntPtr.Zero, lp); Thread.Sleep(20);
+            PostMessage(target, WM_LBUTTONDOWN, (IntPtr)1, lp); Thread.Sleep(30);
             PostMessage(target, WM_LBUTTONUP, IntPtr.Zero, lp);
         }
 
@@ -256,24 +259,37 @@ namespace DesktopChromeAgent
             return found;
         }
 
-        private List<IntPtr> GetDefaultDesktopChromeWindows()
+        private List<IntPtr> GetDesktopBrowserWindows(string targetProcName)
         {
             var list = new List<IntPtr>();
-            EnumWindows((hWnd, lParam) => { if (!IsWindowVisible(hWnd)) return true; StringBuilder sb = new StringBuilder(256); GetClassName(hWnd, sb, sb.Capacity); if (sb.ToString() == "Chrome_WidgetWin_1") list.Add(hWnd); return true; }, IntPtr.Zero);
+            EnumWindows((hWnd, lParam) =>
+            {
+                if (!IsWindowVisible(hWnd)) return true;
+                StringBuilder sb = new StringBuilder(256);
+                GetClassName(hWnd, sb, sb.Capacity);
+                if (sb.ToString() == "Chrome_WidgetWin_1")
+                {
+                    GetWindowThreadProcessId(hWnd, out uint pid);
+                    try { if (Process.GetProcessById((int)pid).ProcessName.Equals(targetProcName, StringComparison.OrdinalIgnoreCase)) list.Add(hWnd); } catch { }
+                }
+                return true;
+            }, IntPtr.Zero);
             return list;
         }
 
-        private string FindChromeExecutable()
+        private string FindBrowserExecutable(bool isEdge)
         {
-            string[] regs = { @"HKEY_LOCAL_MACHINE\SOFTWARE\Microsoft\Windows\CurrentVersion\App Paths\chrome.exe", @"HKEY_CURRENT_USER\SOFTWARE\Microsoft\Windows\CurrentVersion\App Paths\chrome.exe" };
+            string exeName = isEdge ? "msedge.exe" : "chrome.exe";
+            string subPath = isEdge ? @"Microsoft\Edge\Application\msedge.exe" : @"Google\Chrome\Application\chrome.exe";
+            string[] regs = { $@"HKEY_LOCAL_MACHINE\SOFTWARE\Microsoft\Windows\CurrentVersion\App Paths\{exeName}", $@"HKEY_CURRENT_USER\SOFTWARE\Microsoft\Windows\CurrentVersion\App Paths\{exeName}" };
             foreach (var r in regs) { string v = Registry.GetValue(r, "", null) as string; if (!string.IsNullOrEmpty(v) && File.Exists(v)) return v; }
-            string[] fb = { Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), @"Google\Chrome\Application\chrome.exe"), Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFilesX86), @"Google\Chrome\Application\chrome.exe"), Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), @"Google\Chrome\Application\chrome.exe") };
+            string[] fb = { Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), subPath), Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFilesX86), subPath), Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), subPath) };
             return fb.FirstOrDefault(File.Exists);
         }
 
-        private string GetLastUsedProfileName(out string fullProfilePath)
+        private string GetLastUsedProfileName(bool isEdge, out string fullProfilePath)
         {
-            string ud = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), @"Google\Chrome\User Data");
+            string ud = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), isEdge ? @"Microsoft\Edge\User Data" : @"Google\Chrome\User Data");
             string ls = Path.Combine(ud, "Local State");
             string sel = "Default";
             if (File.Exists(ls))

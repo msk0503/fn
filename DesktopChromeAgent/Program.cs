@@ -49,7 +49,7 @@ namespace DesktopChromeAgent
             bool userAlertPending = false;
             using (var engine = new VirtualChromeEngine())
             {
-                engine.OnUserChromeAlert += () => { userAlertPending = true; };
+                string alertBrowser = "CHROME"; engine.OnUserBrowserAlert += (bType) => { alertBrowser = bType; userAlertPending = true; };
                 while (true)
                 {
                     try
@@ -70,10 +70,10 @@ namespace DesktopChromeAgent
                                     switch (cmd)
                                     {
                                         case "PING":
-                                            string alertTag = userAlertPending ? "|USER_ALERT" : ""; userAlertPending = false; PacketCrypto.SendEncryptedString(ns, (engine.IsActive ? "PONG|CHROME_ACTIVE" : "PONG|CHROME_IDLE") + alertTag);
+                                            string alertTag = userAlertPending ? $"|USER_ALERT_{alertBrowser}" : ""; userAlertPending = false; PacketCrypto.SendEncryptedString(ns, (engine.IsActive ? "PONG|CHROME_ACTIVE" : "PONG|CHROME_IDLE") + alertTag);
                                             break;
                                         case "LAUNCH":
-                                            bool ok = engine.LaunchInVirtualDesktop(parts.Length > 1 ? parts[1] : "https://google.com");
+                                            string url = parts.Length > 1 ? parts[1] : "https://google.com"; string bType = parts.Length > 2 ? parts[2] : "CHROME"; bool ok = engine.LaunchInVirtualDesktop(url, bType);
                                             PacketCrypto.SendEncryptedString(ns, ok ? "OK|LAUNCHED" : "ERR|USER_CHROME_RUNNING_OR_FAILED");
                                             break;
                                         case "CAPTURE":
