@@ -30,6 +30,7 @@ namespace DesktopChromeAgent
         public event Action<string> OnUserBrowserAlert;
 
         private delegate bool EnumWindowsProc(IntPtr hWnd, IntPtr lParam);
+        [DllImport("user32.dll")] private static extern int GetWindowTextLength(IntPtr hWnd);
         [DllImport("user32.dll")] private static extern bool EnumWindows(EnumWindowsProc lpEnumFunc, IntPtr lParam);
         [DllImport("user32.dll")] private static extern bool EnumChildWindows(IntPtr hWndParent, EnumWindowsProc lpEnumFunc, IntPtr lParam);
         [DllImport("user32.dll", CharSet = CharSet.Auto)] private static extern int GetClassName(IntPtr hWnd, StringBuilder lpClassName, int nMaxCount);
@@ -106,10 +107,10 @@ namespace DesktopChromeAgent
                 _conflictGuard.OnUserChromeDetected += () => OnUserBrowserAlert?.Invoke(_activeBrowserType);
                 _conflictGuard.StartMonitoring();
 
-                string args = $"--profile-directory=\"{profileName}\" --disable-gpu --force-renderer-accessibility --disable-backgrounding-occluded-windows --disable-renderer-backgrounding --window-position=0,0 --window-size=1280,800 --new-window \"{startUrl}\"";
+                string args = $"--profile-directory=\"{profileName}\" --no-first-run --no-default-browser-check --disable-features=msEdgeEnableNurturingFramework --disable-gpu --force-renderer-accessibility --disable-backgrounding-occluded-windows --disable-renderer-backgrounding --window-position=0,0 --window-size=1280,800 --new-window \"{startUrl}\"";
                 Process.Start(browserExe, args);
 
-                for (int i = 0; i < 100; i++)
+                for (int i = 0; i < 250; i++)
                 {
                     Thread.Sleep(30);
                     var newWin = GetDesktopBrowserWindows(procName).FirstOrDefault(w => !existingWins.Contains(w));
@@ -385,7 +386,7 @@ namespace DesktopChromeAgent
                 if (!IsWindowVisible(hWnd)) return true;
                 StringBuilder sb = new StringBuilder(256);
                 GetClassName(hWnd, sb, sb.Capacity);
-                if (sb.ToString() == "Chrome_WidgetWin_1")
+                if (sb.ToString() == "Chrome_WidgetWin_1" && GetWindowTextLength(hWnd) > 0)
                 {
                     GetWindowThreadProcessId(hWnd, out uint pid);
                     try { if (Process.GetProcessById((int)pid).ProcessName.Equals(targetProcName, StringComparison.OrdinalIgnoreCase)) list.Add(hWnd); } catch { }
