@@ -358,6 +358,7 @@ namespace DesktopChromeAgent
         private void ExpandCollapsedSections(AutomationElement root)
         {
             if (root == null) return;
+            int clicked = 0;
             for (int pass = 0; pass < 2; pass++)
             {
                 try
@@ -381,8 +382,9 @@ namespace DesktopChromeAgent
 
                             if (isTrimmedBtn)
                             {
+                                if (clicked++ >= 25) break;
                                 ClickElementSilently(el);
-                                Thread.Sleep(220);
+                                Thread.Sleep(90);
                             }
                         }
                         catch { }
@@ -390,7 +392,7 @@ namespace DesktopChromeAgent
                 }
                 catch { }
                 SendWheel(-600);
-                Thread.Sleep(200);
+                Thread.Sleep(100);
             }
         }
 
@@ -462,7 +464,7 @@ namespace DesktopChromeAgent
                 }
             }
             catch { }
-            return sb.ToString();
+            string res = sb.ToString(); return res.Length > 1500000 ? res.Substring(0, 1500000) : res;
         }
 
         public string CopySelectedText()

@@ -79,7 +79,7 @@ namespace DesktopChromeServer
             btnCopySel.Click += (s, e) => SendCommandAsync("COPY");
 
             btnCopyAllSave = new Button { Text = "전체복사 저장", Left = 524, Top = 45, Width = 95, Enabled = false, BackColor = Color.LightGreen };
-            btnCopyAllSave.Click += (s, e) => SendCommandAsync("COPYALL");
+            btnCopyAllSave.Click += (s, e) => { txtStatus.Text = "로그: 접힌 내용 펼침 및 HTML 수집 중 (최대 수 초 소요)..."; SendCommandAsync("COPYALL"); };
 
             btnPasteKor = new Button { Text = "한글붙여넣기", Left = 623, Top = 45, Width = 88, Enabled = false, BackColor = Color.AliceBlue };
             btnPasteKor.Click += (s, e) => { if (!string.IsNullOrEmpty(txtSendText.Text)) { SendCommandAsync($"PASTE|{txtSendText.Text}"); txtSendText.Clear(); } };
@@ -153,7 +153,7 @@ namespace DesktopChromeServer
                 try
                 {
                     TcpClient client = _listener.AcceptTcpClient();
-                    lock (_netLock) { try { _connectedClient?.Close(); } catch { } _connectedClient = client; _stream = client.GetStream(); _stream.ReadTimeout = 5000; }
+                    lock (_netLock) { try { _connectedClient?.Close(); } catch { } _connectedClient = client; _stream = client.GetStream(); _stream.ReadTimeout = 60000; }
                     byte[] raw = PacketCrypto.ReceiveDecrypted(_stream);
                     string hello = raw != null ? Encoding.UTF8.GetString(raw) : "HELLO|READY|Unknown";
                     string[] hp = hello.Split('|');
