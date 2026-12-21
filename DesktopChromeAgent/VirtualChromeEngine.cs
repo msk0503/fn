@@ -326,6 +326,74 @@ namespace DesktopChromeAgent
             return sb.Append("</div></body></html>").ToString();
         }
 
+        private void ClickElementSilently(AutomationElement el)
+        {
+            if (el == null) return;
+            try
+            {
+                if (el.TryGetCurrentPattern(InvokePattern.Pattern, out object invObj) && invObj is InvokePattern inv)
+                { inv.Invoke(); return; }
+                if (el.TryGetCurrentPattern(ExpandCollapsePattern.Pattern, out object ecObj) && ecObj is ExpandCollapsePattern ec && ec.Current.ExpandCollapseState == ExpandCollapseState.Collapsed)
+                { ec.Expand(); return; }
+
+                var r = el.Current.BoundingRectangle;
+                if (!r.IsEmpty && r.Width > 0 && r.Height > 0)
+                {
+                    POINT pt = new POINT { X = (int)(r.Left + r.Width / 2), Y = (int)(r.Top + r.Height / 2) };
+                    IntPtr renderHwnd = FindDeepRenderWidget();
+                    IntPtr target = renderHwnd != IntPtr.Zero ? renderHwnd : _chromeTopHwnd;
+                    ScreenToClient(target, ref pt);
+                    if (pt.Y > 0)
+                    {
+                        IntPtr lp = (IntPtr)((pt.Y << 16) | (pt.X & 0xFFFF));
+                        PostMessage(target, WM_LBUTTONDOWN, (IntPtr)1, lp);
+                        Thread.Sleep(15);
+                        PostMessage(target, WM_LBUTTONUP, IntPtr.Zero, lp);
+                    }
+                }
+            }
+            catch { }
+        }
+
+        private void ExpandCollapsedSections(AutomationElement root)
+        {
+            if (root == null) return;
+            for (int pass = 0; pass < 2; pass++)
+            {
+                try
+                {
+                    var all = root.FindAll(TreeScope.Descendants, Condition.TrueCondition);
+                    foreach (AutomationElement el in all)
+                    {
+                        try
+                        {
+                            string name = (el.Current.Name ?? "").Trim();
+                            string help = (el.Current.HelpText ?? "").Trim();
+                            string combined = name + " " + help;
+
+                            bool isTrimmedBtn = name == "..." || name == "…" ||
+                                combined.IndexOf("잘린 내용", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                                combined.IndexOf("Show trimmed", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                                combined.IndexOf("모두 펼치기", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                                combined.IndexOf("Expand all", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                                combined.IndexOf("더보기", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                                System.Text.RegularExpressions.Regex.IsMatch(name, @"^\d+\s*(개|messages|more)", System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+
+                            if (isTrimmedBtn)
+                            {
+                                ClickElementSilently(el);
+                                Thread.Sleep(220);
+                            }
+                        }
+                        catch { }
+                    }
+                }
+                catch { }
+                SendWheel(-600);
+                Thread.Sleep(200);
+            }
+        }
+
         public string CopyAllPageText()
         {
             if (!IsActive || IsUserUsingBrowser) return string.Empty;
@@ -337,6 +405,7 @@ namespace DesktopChromeAgent
                 // 최상위 창(_chromeTopHwnd) 전체에서 모든 웹 문서(메인 + 중첩 iframe) 탐색
                 AutomationElement winRoot = AutomationElement.FromHandle(_chromeTopHwnd);
                 if (winRoot == null) return string.Empty;
+                ExpandCollapsedSections(winRoot);
 
                 var docs = winRoot.FindAll(TreeScope.Descendants, new PropertyCondition(AutomationElement.ControlTypeProperty, ControlType.Document));
                 var targets = new List<AutomationElement>();
