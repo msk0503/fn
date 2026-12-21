@@ -171,9 +171,9 @@ namespace DesktopChromeServer
             {
                 bool hasClient;
                 lock (_netLock) { hasClient = (_connectedClient != null && _connectedClient.Connected && _stream != null); }
-                if (hasClient) { if (chkAutoStream.Checked) { RequestAndRenderFrame(); if (tick % 6 == 0) SendPingCheck(); } else if (tick % 5 == 0) SendPingCheck(); }
+                if (hasClient) { if (chkAutoStream.Checked) { RequestAndRenderFrame(); if (tick % 25 == 0) SendPingCheck(); } else if (tick % 25 == 0) SendPingCheck(); }
                 tick++;
-                Thread.Sleep(300);
+                Thread.Sleep(60);
             }
         }
 

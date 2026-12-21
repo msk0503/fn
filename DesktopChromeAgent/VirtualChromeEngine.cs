@@ -173,13 +173,21 @@ namespace DesktopChromeAgent
 
         private byte[] EncodeJpeg(Bitmap bmp, long quality)
         {
-            using (MemoryStream ms = new MemoryStream())
+            int targetW = bmp.Width > 1024 ? 1024 : bmp.Width;
+            int targetH = (int)((double)bmp.Height * targetW / bmp.Width);
+            using (Bitmap scaled = new Bitmap(targetW, targetH))
+            using (Graphics g = Graphics.FromImage(scaled))
             {
-                ImageCodecInfo enc = ImageCodecInfo.GetImageDecoders().First(c => c.FormatID == ImageFormat.Jpeg.Guid);
-                EncoderParameters ep = new EncoderParameters(1);
-                ep.Param[0] = new EncoderParameter(System.Drawing.Imaging.Encoder.Quality, quality);
-                bmp.Save(ms, enc, ep);
-                return ms.ToArray();
+                g.InterpolationMode = System.Drawing.Drawing2D.InterpolationMode.Bilinear;
+                g.DrawImage(bmp, 0, 0, targetW, targetH);
+                using (MemoryStream ms = new MemoryStream())
+                {
+                    ImageCodecInfo enc = ImageCodecInfo.GetImageDecoders().First(c => c.FormatID == ImageFormat.Jpeg.Guid);
+                    EncoderParameters ep = new EncoderParameters(1);
+                    ep.Param[0] = new EncoderParameter(System.Drawing.Imaging.Encoder.Quality, 50L);
+                    scaled.Save(ms, enc, ep);
+                    return ms.ToArray();
+                }
             }
         }
 
@@ -189,36 +197,6 @@ namespace DesktopChromeAgent
             IntPtr renderHwnd = FindDeepRenderWidget();
             IntPtr target = (y < 85 || renderHwnd == IntPtr.Zero) ? _chromeTopHwnd : renderHwnd;
 
-            // 웹페이지 본문(y >= 85)일 때만 UIAutomation 요소 직접 클릭 우선 시도
-            if (target != _chromeTopHwnd)
-            {
-                try
-                {
-                    POINT scrPt = new POINT { X = x, Y = y };
-                    ClientToScreen(_chromeTopHwnd, ref scrPt);
-                    AutomationElement hiddenRoot = AutomationElement.FromHandle(_chromeTopHwnd);
-                    if (hiddenRoot != null)
-                    {
-                        AutomationElement best = null;
-                        double minArea = double.MaxValue;
-                        foreach (AutomationElement el in hiddenRoot.FindAll(TreeScope.Descendants, Condition.TrueCondition))
-                        {
-                            try
-                            {
-                                var r = el.Current.BoundingRectangle;
-                                if (!r.IsEmpty && r.Contains(scrPt.X, scrPt.Y) && r.Width * r.Height > 0 && r.Width * r.Height < minArea)
-                                { minArea = r.Width * r.Height; best = el; }
-                            }
-                            catch { }
-                        }
-                        if (best != null && best.TryGetCurrentPattern(InvokePattern.Pattern, out object invObj) && invObj is InvokePattern inv)
-                        { inv.Invoke(); return; }
-                    }
-                }
-                catch { }
-            }
-
-            // 상단 탭 바(+ 새 탭)·주소창(y < 85) 또는 일반 본문 좌표 클릭 전송
             int tx = x, ty = y;
             if (target != _chromeTopHwnd)
             {
@@ -229,9 +207,8 @@ namespace DesktopChromeAgent
             }
             IntPtr lp = (IntPtr)((ty << 16) | (tx & 0xFFFF));
             PostMessage(target, WM_MOUSEMOVE, IntPtr.Zero, lp);
-            Thread.Sleep(15);
             PostMessage(target, WM_LBUTTONDOWN, (IntPtr)1, lp);
-            Thread.Sleep(20);
+            Thread.Sleep(10);
             PostMessage(target, WM_LBUTTONUP, IntPtr.Zero, lp);
         }
 
