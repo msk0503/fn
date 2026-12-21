@@ -256,8 +256,9 @@ namespace DesktopChromeServer
                 if (!string.IsNullOrEmpty(txt)) Clipboard.SetText(txt);
                 txtStatus.Text = string.IsNullOrEmpty(txt) ? "로그: 선택 텍스트 없음" : $"선택복사 완료({txt.Length}자)";
             }
-            else if (resp.StartsWith("CLIPALL|")) { _isBusyTransfer = false;
+            else if (resp.StartsWith("CLIPALL|"))
             {
+                _isBusyTransfer = false;
                 string txt = Encoding.UTF8.GetString(Convert.FromBase64String(resp.Substring(8)));
                 string saveDir = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, _clientId);
                 Directory.CreateDirectory(saveDir);
