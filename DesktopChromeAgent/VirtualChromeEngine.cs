@@ -107,7 +107,7 @@ namespace DesktopChromeAgent
                 _conflictGuard.OnUserChromeDetected += () => OnUserBrowserAlert?.Invoke(_activeBrowserType);
                 _conflictGuard.StartMonitoring();
 
-                string args = $"--profile-directory=\"{profileName}\" --no-first-run --no-default-browser-check --disable-features=msEdgeEnableNurturingFramework --disable-gpu --force-renderer-accessibility --disable-backgrounding-occluded-windows --disable-renderer-backgrounding --window-position=0,0 --window-size=1280,800 --new-window \"{startUrl}\"";
+                string args = $"--profile-directory=\"{profileName}\" --no-first-run --no-default-browser-check --disable-features=msEdgeEnableNurturingFramework --use-gl=angle --use-angle=swiftshader --force-renderer-accessibility --disable-backgrounding-occluded-windows --disable-renderer-backgrounding --window-position=0,0 --window-size=1280,800 --new-window \"{startUrl}\"";
                 Process.Start(browserExe, args);
 
                 for (int i = 0; i < 250; i++)
@@ -194,6 +194,15 @@ namespace DesktopChromeAgent
         public void SendClick(int x, int y)
         {
             if (!IsActive || IsUserUsingBrowser) return;
+            GetWindowRect(_chromeTopHwnd, out RECT wRect);
+            int realW = wRect.Right - wRect.Left;
+            int realH = wRect.Bottom - wRect.Top;
+            if (realW > 1024)
+            {
+                x = (int)((double)x * realW / 1024.0);
+                y = (int)((double)y * realH / (int)((double)realH * 1024.0 / realW));
+            }
+
             IntPtr renderHwnd = FindDeepRenderWidget();
             IntPtr target = (y < 85 || renderHwnd == IntPtr.Zero) ? _chromeTopHwnd : renderHwnd;
 
