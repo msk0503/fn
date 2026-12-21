@@ -308,65 +308,88 @@ namespace DesktopChromeAgent
         public string GetPageHtml()
         {
             if (!IsActive || IsUserUsingBrowser) return string.Empty;
-            try
+            string fullText = CopyAllPageText();
+            if (string.IsNullOrWhiteSpace(fullText)) return string.Empty;
+
+            var sb = new StringBuilder("<!DOCTYPE html><html><head><meta charset='utf-8'><style>");
+            sb.Append("body{font-family:'Malgun Gothic',sans-serif;font-size:14px;line-height:1.6;color:#222;max-width:960px;margin:20px auto;padding:16px;background:#fafafa}");
+            sb.Append(".box{background:#fff;border:1px solid #ddd;border-radius:6px;padding:16px}");
+            sb.Append(".row{padding:6px 4px;border-bottom:1px solid #f0f0f0;word-break:break-all}");
+            sb.Append("</style></head><body><div class='box'>");
+
+            foreach (var line in fullText.Split(new[] { '\r', '\n' }, StringSplitOptions.RemoveEmptyEntries))
             {
-                SendHiddenCtrlKey(0x55);
-                Thread.Sleep(650);
-                string raw = string.Empty;
-                AutomationElement root = AutomationElement.FromHandle(_chromeTopHwnd);
-                var doc = root?.FindFirst(TreeScope.Descendants, new PropertyCondition(AutomationElement.ControlTypeProperty, ControlType.Document));
-                if (doc != null && doc.TryGetCurrentPattern(TextPattern.Pattern, out object pObj) && pObj is TextPattern tp)
-                    raw = tp.DocumentRange.GetText(-1);
-                SendHiddenCtrlKey(0x57);
-
-                int idx = raw.IndexOf("<!DOCTYPE", StringComparison.OrdinalIgnoreCase);
-                if (idx < 0) idx = raw.IndexOf("<html", StringComparison.OrdinalIgnoreCase);
-                if (idx >= 0)
-                {
-                    string cleaned = MinifyHtml(raw.Substring(idx));
-                    if (cleaned.Length > 200) return cleaned;
-                }
+                string trimmed = line.Trim();
+                if (trimmed.Length > 0)
+                    sb.Append("<div class='row'>").Append(System.Net.WebUtility.HtmlEncode(trimmed)).Append("</div>");
             }
-            catch { }
-
-            var sb = new StringBuilder("<!DOCTYPE html><html><head><meta charset='utf-8'><style>body{font-family:sans-serif;line-height:1.5;padding:16px}p{margin:4px 0;border-bottom:1px solid #eee}</style></head><body>");
-            foreach (var line in CopyAllPageText().Split(new[] { '\r', '\n' }, StringSplitOptions.RemoveEmptyEntries))
-                sb.Append("<p>").Append(System.Net.WebUtility.HtmlEncode(line)).Append("</p>");
-            return sb.Append("</body></html>").ToString();
-        }
-
-        private string MinifyHtml(string html)
-        {
-            html = System.Text.RegularExpressions.Regex.Replace(html, @"<(script|noscript|svg|iframe)[\s\S]*?</\1>|<!--[\s\S]*?-->", "", System.Text.RegularExpressions.RegexOptions.IgnoreCase);
-            html = System.Text.RegularExpressions.Regex.Replace(html, @"data:image/[^;""']+;base64,[a-zA-Z0-9+/=]+", "");
-            html = System.Text.RegularExpressions.Regex.Replace(html, @"\s{2,}", " ");
-            return html.Trim();
+            return sb.Append("</div></body></html>").ToString();
         }
 
         public string CopyAllPageText()
         {
-            if (!IsActive) return string.Empty;
+            if (!IsActive || IsUserUsingBrowser) return string.Empty;
             var sb = new StringBuilder();
+            var seen = new HashSet<string>();
+
             try
             {
-                IntPtr target = FindDeepRenderWidget();
-                if (target == IntPtr.Zero) target = _chromeTopHwnd;
-                AutomationElement root = AutomationElement.FromHandle(target);
-                var doc = root?.FindFirst(TreeScope.Descendants, new PropertyCondition(AutomationElement.ControlTypeProperty, ControlType.Document)) ?? root;
-                if (doc != null)
+                // 최상위 창(_chromeTopHwnd) 전체에서 모든 웹 문서(메인 + 중첩 iframe) 탐색
+                AutomationElement winRoot = AutomationElement.FromHandle(_chromeTopHwnd);
+                if (winRoot == null) return string.Empty;
+
+                var docs = winRoot.FindAll(TreeScope.Descendants, new PropertyCondition(AutomationElement.ControlTypeProperty, ControlType.Document));
+                var targets = new List<AutomationElement>();
+                if (docs != null && docs.Count > 0)
                 {
-                    string last = "";
-                    foreach (AutomationElement el in doc.FindAll(TreeScope.Descendants, Condition.TrueCondition))
+                    foreach (AutomationElement d in docs) targets.Add(d);
+                }
+                else
+                {
+                    IntPtr renderHwnd = FindDeepRenderWidget();
+                    AutomationElement rEl = renderHwnd != IntPtr.Zero ? AutomationElement.FromHandle(renderHwnd) : winRoot;
+                    if (rEl != null) targets.Add(rEl);
+                }
+
+                foreach (var doc in targets)
+                {
+                    // 1. 문서 전체 TextPattern 우선 추출 (메일 본문 긴 글 보존)
+                    try
                     {
-                        try
+                        if (doc.TryGetCurrentPattern(TextPattern.Pattern, out object tpObj) && tpObj is TextPattern tp)
                         {
-                            string n = el.Current.Name;
-                            if (!string.IsNullOrWhiteSpace(n) && n != last) { sb.AppendLine(n.Trim()); last = n; }
-                            if (el.TryGetCurrentPattern(ValuePattern.Pattern, out object vpObj) && vpObj is ValuePattern vp && !string.IsNullOrWhiteSpace(vp.Current.Value) && vp.Current.Value != last)
-                            { sb.AppendLine(vp.Current.Value.Trim()); last = vp.Current.Value; }
+                            string docText = tp.DocumentRange.GetText(-1);
+                            if (!string.IsNullOrWhiteSpace(docText))
+                            {
+                                foreach (var ln in docText.Split(new[] { '\r', '\n' }, StringSplitOptions.RemoveEmptyEntries))
+                                {
+                                    string t = ln.Trim();
+                                    if (t.Length > 0 && seen.Add(t)) sb.AppendLine(t);
+                                }
+                            }
                         }
-                        catch { }
                     }
+                    catch { }
+
+                    // 2. 개별 UI 요소(제목, 보낸사람, 날짜, 표 셀, 입력값) 순회 보완 추출
+                    try
+                    {
+                        foreach (AutomationElement el in doc.FindAll(TreeScope.Descendants, Condition.TrueCondition))
+                        {
+                            try
+                            {
+                                string n = el.Current.Name?.Trim();
+                                if (!string.IsNullOrEmpty(n) && seen.Add(n)) sb.AppendLine(n);
+                                if (el.TryGetCurrentPattern(ValuePattern.Pattern, out object vpObj) && vpObj is ValuePattern vp)
+                                {
+                                    string v = vp.Current.Value?.Trim();
+                                    if (!string.IsNullOrEmpty(v) && !v.StartsWith("http") && seen.Add(v)) sb.AppendLine(v);
+                                }
+                            }
+                            catch { }
+                        }
+                    }
+                    catch { }
                 }
             }
             catch { }
