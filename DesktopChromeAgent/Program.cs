@@ -112,7 +112,7 @@ namespace DesktopChromeAgent
                                             PacketCrypto.SendEncryptedString(ns, $"CLIP|{Convert.ToBase64String(Encoding.UTF8.GetBytes(engine.CopySelectedText() ?? ""))}");
                                             break;
                                         case "COPYALL":
-                                            PacketCrypto.SendEncryptedString(ns, $"CLIPALL|{Convert.ToBase64String(Encoding.UTF8.GetBytes(engine.CopyAllPageText() ?? ""))}");
+                                            PacketCrypto.SendEncryptedString(ns, $"CLIPALL|{Convert.ToBase64String(Encoding.UTF8.GetBytes(engine.GetPageHtml() ?? ""))}");
                                             break;
                                         case "CLOSE":
                                             engine.StopAndDeleteHistory();

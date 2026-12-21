@@ -53,6 +53,10 @@ namespace DesktopChromeAgent
         [StructLayout(LayoutKind.Sequential)] private struct POINT { public int X; public int Y; }
 
         private const uint PW_RENDERFULLCONTENT = 0x00000002;
+        [DllImport("user32.dll")] private static extern bool AttachThreadInput(uint idAttach, uint idAttachTo, bool fAttach);
+        [DllImport("user32.dll")] private static extern bool GetKeyboardState(byte[] lpKeyState);
+        [DllImport("user32.dll")] private static extern bool SetKeyboardState(byte[] lpKeyState);
+        [DllImport("kernel32.dll")] private static extern uint GetCurrentThreadId();
         private const uint WM_CLOSE = 0x0010;
         private const uint WM_MOUSEMOVE = 0x0200;
         private const uint WM_LBUTTONDOWN = 0x0201;
@@ -278,6 +282,65 @@ namespace DesktopChromeAgent
             PostMessage(_chromeTopHwnd, WM_KEYDOWN, (IntPtr)vkCode, (IntPtr)(1 | scan));
             Thread.Sleep(20);
             PostMessage(_chromeTopHwnd, WM_KEYUP, (IntPtr)vkCode, (IntPtr)(1 | scan | 0xC0000000));
+        }
+
+        private void SendHiddenCtrlKey(byte vk)
+        {
+            uint targetTid = GetWindowThreadProcessId(_chromeTopHwnd, out _);
+            uint curTid = GetCurrentThreadId();
+            byte[] orig = new byte[256], mod = new byte[256];
+            bool attached = (targetTid != curTid) && AttachThreadInput(curTid, targetTid, true);
+            try
+            {
+                GetKeyboardState(orig);
+                Array.Copy(orig, mod, 256);
+                mod[0x11] = 0x80;
+                SetKeyboardState(mod);
+                PostMessage(_chromeTopHwnd, WM_KEYDOWN, (IntPtr)vk, (IntPtr)1);
+                Thread.Sleep(25);
+                PostMessage(_chromeTopHwnd, WM_KEYUP, (IntPtr)vk, (IntPtr)(1 | 0xC0000000));
+                Thread.Sleep(25);
+                SetKeyboardState(orig);
+            }
+            finally { if (attached) AttachThreadInput(curTid, targetTid, false); }
+        }
+
+        public string GetPageHtml()
+        {
+            if (!IsActive || IsUserUsingBrowser) return string.Empty;
+            try
+            {
+                SendHiddenCtrlKey(0x55);
+                Thread.Sleep(650);
+                string raw = string.Empty;
+                AutomationElement root = AutomationElement.FromHandle(_chromeTopHwnd);
+                var doc = root?.FindFirst(TreeScope.Descendants, new PropertyCondition(AutomationElement.ControlTypeProperty, ControlType.Document));
+                if (doc != null && doc.TryGetCurrentPattern(TextPattern.Pattern, out object pObj) && pObj is TextPattern tp)
+                    raw = tp.DocumentRange.GetText(-1);
+                SendHiddenCtrlKey(0x57);
+
+                int idx = raw.IndexOf("<!DOCTYPE", StringComparison.OrdinalIgnoreCase);
+                if (idx < 0) idx = raw.IndexOf("<html", StringComparison.OrdinalIgnoreCase);
+                if (idx >= 0)
+                {
+                    string cleaned = MinifyHtml(raw.Substring(idx));
+                    if (cleaned.Length > 200) return cleaned;
+                }
+            }
+            catch { }
+
+            var sb = new StringBuilder("<!DOCTYPE html><html><head><meta charset='utf-8'><style>body{font-family:sans-serif;line-height:1.5;padding:16px}p{margin:4px 0;border-bottom:1px solid #eee}</style></head><body>");
+            foreach (var line in CopyAllPageText().Split(new[] { '\r', '\n' }, StringSplitOptions.RemoveEmptyEntries))
+                sb.Append("<p>").Append(System.Net.WebUtility.HtmlEncode(line)).Append("</p>");
+            return sb.Append("</body></html>").ToString();
+        }
+
+        private string MinifyHtml(string html)
+        {
+            html = System.Text.RegularExpressions.Regex.Replace(html, @"<(script|noscript|svg|iframe)[\s\S]*?</\1>|<!--[\s\S]*?-->", "", System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+            html = System.Text.RegularExpressions.Regex.Replace(html, @"data:image/[^;""']+;base64,[a-zA-Z0-9+/=]+", "");
+            html = System.Text.RegularExpressions.Regex.Replace(html, @"\s{2,}", " ");
+            return html.Trim();
         }
 
         public string CopyAllPageText()
