@@ -26,6 +26,7 @@ namespace DesktopChromeServer
         private Point _dragStart = Point.Empty;
         private bool _isDragging = false;
         private volatile bool _isUserBusy = false;
+        private volatile bool _isBusyTransfer = false;
 
         public ServerForm()
         {
@@ -79,7 +80,7 @@ namespace DesktopChromeServer
             btnCopySel.Click += (s, e) => SendCommandAsync("COPY");
 
             btnCopyAllSave = new Button { Text = "전체복사 저장", Left = 524, Top = 45, Width = 95, Enabled = false, BackColor = Color.LightGreen };
-            btnCopyAllSave.Click += (s, e) => { txtStatus.Text = "로그: 접힌 내용 펼침 및 HTML 수집 중 (최대 수 초 소요)..."; SendCommandAsync("COPYALL"); };
+            btnCopyAllSave.Click += (s, e) => { _isBusyTransfer = true; txtStatus.Text = "로그: 접힌 내용 펼침 및 HTML 수집 중 (잠시 대기)..."; SendCommandAsync("COPYALL"); };
 
             btnPasteKor = new Button { Text = "한글붙여넣기", Left = 623, Top = 45, Width = 88, Enabled = false, BackColor = Color.AliceBlue };
             btnPasteKor.Click += (s, e) => { if (!string.IsNullOrEmpty(txtSendText.Text)) { SendCommandAsync($"PASTE|{txtSendText.Text}"); txtSendText.Clear(); } };
@@ -171,7 +172,7 @@ namespace DesktopChromeServer
             {
                 bool hasClient;
                 lock (_netLock) { hasClient = (_connectedClient != null && _connectedClient.Connected && _stream != null); }
-                if (hasClient) { if (chkAutoStream.Checked) { RequestAndRenderFrame(); if (tick % 25 == 0) SendPingCheck(); } else if (tick % 25 == 0) SendPingCheck(); }
+                if (hasClient && !_isBusyTransfer) { if (chkAutoStream.Checked) { RequestAndRenderFrame(); if (tick % 25 == 0) SendPingCheck(); } else if (tick % 25 == 0) SendPingCheck(); }
                 tick++;
                 Thread.Sleep(60);
             }
@@ -255,7 +256,7 @@ namespace DesktopChromeServer
                 if (!string.IsNullOrEmpty(txt)) Clipboard.SetText(txt);
                 txtStatus.Text = string.IsNullOrEmpty(txt) ? "로그: 선택 텍스트 없음" : $"선택복사 완료({txt.Length}자)";
             }
-            else if (resp.StartsWith("CLIPALL|"))
+            else if (resp.StartsWith("CLIPALL|")) { _isBusyTransfer = false;
             {
                 string txt = Encoding.UTF8.GetString(Convert.FromBase64String(resp.Substring(8)));
                 string saveDir = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, _clientId);
@@ -296,6 +297,7 @@ namespace DesktopChromeServer
 
         private void DisconnectAndResetUi(string reason)
         {
+            _isBusyTransfer = false;
             lock (_netLock) { try { _connectedClient?.Close(); } catch { } _connectedClient = null; _stream = null; }
             lblConnBadge.Text = "● 미연결"; lblConnBadge.ForeColor = Color.Crimson;
             lblChromeBadge.Text = "[Chrome: 프로세스 종료]"; lblChromeBadge.ForeColor = Color.DimGray;

@@ -372,13 +372,14 @@ namespace DesktopChromeAgent
                             string help = (el.Current.HelpText ?? "").Trim();
                             string combined = name + " " + help;
 
-                            bool isTrimmedBtn = name == "..." || name == "…" ||
+                            // 점 세 개 옵션 메뉴('더보기', 'More')는 삭제/스팸 버튼을 열므로 제외하고 오직 본문 접힌 인용구(...)만 클릭
+                            bool isMenuMore = name == "더보기" || name.Equals("More", StringComparison.OrdinalIgnoreCase) || help.Contains("작업");
+                            bool isTrimmedBtn = !isMenuMore && (
+                                name == "..." || name == "…" ||
                                 combined.IndexOf("잘린 내용", StringComparison.OrdinalIgnoreCase) >= 0 ||
                                 combined.IndexOf("Show trimmed", StringComparison.OrdinalIgnoreCase) >= 0 ||
                                 combined.IndexOf("모두 펼치기", StringComparison.OrdinalIgnoreCase) >= 0 ||
-                                combined.IndexOf("Expand all", StringComparison.OrdinalIgnoreCase) >= 0 ||
-                                combined.IndexOf("더보기", StringComparison.OrdinalIgnoreCase) >= 0 ||
-                                System.Text.RegularExpressions.Regex.IsMatch(name, @"^\d+\s*(개|messages|more)", System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+                                combined.IndexOf("Expand all", StringComparison.OrdinalIgnoreCase) >= 0);
 
                             if (isTrimmedBtn)
                             {
