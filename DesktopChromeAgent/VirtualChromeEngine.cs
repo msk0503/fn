@@ -44,6 +44,7 @@ namespace DesktopChromeAgent
         [DllImport("user32.dll")] private static extern bool SetLayeredWindowAttributes(IntPtr hwnd, uint crKey, byte bAlpha, uint dwFlags);
         [DllImport("user32.dll")] private static extern bool PrintWindow(IntPtr hwnd, IntPtr hdcBlt, uint nFlags);
         [DllImport("user32.dll")] private static extern bool GetWindowRect(IntPtr hWnd, out RECT lpRect);
+        [DllImport("user32.dll")] private static extern bool GetClientRect(IntPtr hWnd, out RECT lpRect);
         [DllImport("user32.dll")] private static extern bool ScreenToClient(IntPtr hWnd, ref POINT lpPoint);
         [DllImport("user32.dll")] private static extern bool ClientToScreen(IntPtr hWnd, ref POINT lpPoint);
         [DllImport("user32.dll")] private static extern bool PostMessage(IntPtr hWnd, uint Msg, IntPtr wParam, IntPtr lParam);
@@ -126,7 +127,10 @@ namespace DesktopChromeAgent
                         SetWindowLong(_chromeTopHwnd, -20, (exStyle | 0x00000080 | 0x00080000 | 0x00000020 | 0x08000000) & ~0x00040000);
                         SetLayeredWindowAttributes(_chromeTopHwnd, 0, 1, 0x00000002);
                         ShowWindow(_chromeTopHwnd, 4);
-                        SetWindowPos(_chromeTopHwnd, (IntPtr)1, 0, 0, 1280, 800, 0x0010 | 0x0040);
+                        var scr = System.Windows.Forms.Screen.PrimaryScreen.Bounds;
+                        int winW = Math.Min(scr.Width, 1920);
+                        int winH = Math.Min(scr.Height, 1080);
+                        SetWindowPos(_chromeTopHwnd, (IntPtr)1, 0, 0, winW, winH, 0x0010 | 0x0040);
                         try { var tb = (ITaskbarList)new TaskbarList(); tb.HrInit(); tb.DeleteTab(_chromeTopHwnd); } catch { }
                         return true;
                     }
@@ -139,17 +143,17 @@ namespace DesktopChromeAgent
         {
             if (!IsActive || IsUserUsingBrowser) return CaptureDesktopJpeg(quality);
 
-            GetWindowRect(_chromeTopHwnd, out RECT rect);
+            GetClientRect(_chromeTopHwnd, out RECT rect);
             int w = rect.Right - rect.Left, h = rect.Bottom - rect.Top;
             if (w <= 0 || h <= 0) return CaptureDesktopJpeg(quality);
 
-            using (Bitmap bmp = new Bitmap(w, h))
+            using (Bitmap bmp = new Bitmap(w, h, PixelFormat.Format24bppRgb))
             {
                 using (Graphics g = Graphics.FromImage(bmp))
                 {
                     g.Clear(Color.White);
                     IntPtr hdc = g.GetHdc();
-                    PrintWindow(_chromeTopHwnd, hdc, PW_RENDERFULLCONTENT);
+                    PrintWindow(_chromeTopHwnd, hdc, PW_RENDERFULLCONTENT | 0x00000001);
                     g.ReleaseHdc(hdc);
                 }
                 return EncodeJpeg(bmp, quality);
@@ -198,7 +202,7 @@ namespace DesktopChromeAgent
         public void SendClick(int x, int y)
         {
             if (!IsActive || IsUserUsingBrowser) return;
-            GetWindowRect(_chromeTopHwnd, out RECT wRect);
+            GetClientRect(_chromeTopHwnd, out RECT wRect);
             int realW = wRect.Right - wRect.Left;
             int realH = wRect.Bottom - wRect.Top;
             if (realW > 1024)
