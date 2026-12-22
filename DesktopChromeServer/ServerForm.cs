@@ -29,6 +29,8 @@ namespace DesktopChromeServer
         private Point _dragStart = Point.Empty;
         private bool _isDragging = false;
         private Size _origImgSize = new Size(1024, 640);
+        private Bitmap _currentFrame;
+        private readonly object _imgLock = new object();
 
         public ServerForm()
         {
@@ -98,7 +100,8 @@ namespace DesktopChromeServer
 
             topPanel.Controls.AddRange(new Control[] { lblP, txtPort, btnStartServer, btnGenCfg, lblConnBadge, lblChromeBadge, lblU, txtUrl, btnLaunch, btnLaunchEdge, btnCloseClean, chkAutoStream, lblT, txtSendText, btnSendText, btnEnter, btnBackspace, btnCopySel, btnCopyAllSave, btnPasteKor, btnWUp, btnWDown, btnDisconnectExit });
 
-            picScreen = new PictureBox { Dock = DockStyle.Fill, BackColor = Color.Black, SizeMode = PictureBoxSizeMode.Normal };
+            picScreen = new PictureBox { Dock = DockStyle.Fill, BackColor = Color.Black };
+            picScreen.Paint += PicScreen_Paint;
             picScreen.MouseDown += (s, e) => { ActiveControl = null; if (e.Button == MouseButtons.Left) { _dragStart = e.Location; _isDragging = true; } };
             picScreen.MouseUp += PicScreen_MouseUp;
             picScreen.MouseWheel += (s, e) => { if (!_isUserBusy) SendCommandAsync($"WHEEL|{e.Delta}"); };
@@ -214,6 +217,23 @@ namespace DesktopChromeServer
             }
         }
 
+        private void PicScreen_Paint(object sender, PaintEventArgs e)
+        {
+            lock (_imgLock)
+            {
+                if (_currentFrame == null || picScreen.Width <= 0 || picScreen.Height <= 0) return;
+                float imgRatio = (float)_currentFrame.Width / _currentFrame.Height;
+                float boxRatio = (float)picScreen.Width / picScreen.Height;
+                int drawW, drawH;
+                if (boxRatio > imgRatio) { drawH = picScreen.Height; drawW = (int)(drawH * imgRatio); }
+                else { drawW = picScreen.Width; drawH = (int)(drawW / imgRatio); }
+                int offX = (picScreen.Width - drawW) / 2;
+                int offY = (picScreen.Height - drawH) / 2;
+                e.Graphics.InterpolationMode = InterpolationMode.Bilinear;
+                e.Graphics.DrawImage(_currentFrame, offX, offY, drawW, drawH);
+            }
+        }
+
         private void RequestAndRenderFrame()
         {
             lock (_netLock)
@@ -227,23 +247,16 @@ namespace DesktopChromeServer
                     if (raw.Length > 4 && raw[0] == (byte)'I' && raw[1] == (byte)'M' && raw[2] == (byte)'G' && raw[3] == (byte)'|')
                     {
                         using (MemoryStream ms = new MemoryStream(raw, 4, raw.Length - 4))
-                        using (Image frame = Image.FromStream(ms))
+                        using (Image img = Image.FromStream(ms))
                         {
-                            int boxW = Math.Max(100, picScreen.Width);
-                            int boxH = Math.Max(100, picScreen.Height);
-                            float ratio = Math.Min((float)boxW / frame.Width, (float)boxH / frame.Height);
-                            int drawW = Math.Max(1, (int)(frame.Width * ratio));
-                            int drawH = Math.Max(1, (int)(frame.Height * ratio));
-
-                            Bitmap canvas = new Bitmap(boxW, boxH);
-                            using (Graphics g = Graphics.FromImage(canvas))
+                            Bitmap bmp = new Bitmap(img);
+                            lock (_imgLock)
                             {
-                                g.Clear(Color.Black);
-                                g.InterpolationMode = InterpolationMode.Bilinear;
-                                g.DrawImage(frame, (boxW - drawW) / 2, (boxH - drawH) / 2, drawW, drawH);
+                                _currentFrame?.Dispose();
+                                _currentFrame = bmp;
+                                _origImgSize = new Size(bmp.Width, bmp.Height);
                             }
-                            int origW = frame.Width, origH = frame.Height;
-                            SafeUiUpdate(() => { _origImgSize = new Size(origW, origH); var old = picScreen.Image; picScreen.Image = canvas; old?.Dispose(); });
+                            SafeUiUpdate(() => picScreen.Invalidate());
                         }
                     }
                 }
@@ -321,7 +334,7 @@ namespace DesktopChromeServer
 
         private void PicScreen_MouseUp(object sender, MouseEventArgs e)
         {
-            if (!_isDragging || _isUserBusy || e.Button != MouseButtons.Left || picScreen.Image == null) return;
+            if (!_isDragging || _isUserBusy || e.Button != MouseButtons.Left || _currentFrame == null) return;
             _isDragging = false;
             Point p1 = MapToImageCoords(_dragStart);
             Point p2 = MapToImageCoords(e.Location);
