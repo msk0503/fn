@@ -34,6 +34,7 @@
 3. **전체 텍스트 저장 확인:** 원격 Chrome 제어 중 **`전체복사 저장`** 버튼을 누르면 서버 프로그램 위치 아래 `<클라이언트PC명>\<yyyyMMdd_HHmmss>.txt` 파일로 자동 저장됩니다.
 
 ## 5. 완료된 구현 이력 및 향후 예정(TODO)
+- [x] 투명 레이어드 창 스타일 재설정 방지를 위한 250ms 주기 상시 감시 워치독(StartStealthWatchdog) 적용
 - [x] GetClientRect 기반 클라이언트 영역 정밀 캡처(PW_CLIENTONLY) 및 대상 모니터 해상도 자동 맞춤으로 확대/잘림 현상 해결
 - [x] 고해상도(4K/대형 모니터) 대상 PC 대응을 위한 서버 DPI 인식 및 Zoom 비율 전체 맞춤·레터박스 좌표 보정(MapToImageCoords)
 - [x] Gmail 작업 메뉴(더보기/삭제/음소거) 오탐 클릭 차단 및 HTML 저장 중 스트리밍 일시 양보(_isBusyTransfer)로 연결 끊김 제거

@@ -123,15 +123,9 @@ namespace DesktopChromeAgent
                     {
                         _chromeTopHwnd = newWin;
                         ShowWindow(_chromeTopHwnd, 0);
-                        int exStyle = GetWindowLong(_chromeTopHwnd, -20);
-                        SetWindowLong(_chromeTopHwnd, -20, (exStyle | 0x00000080 | 0x00080000 | 0x00000020 | 0x08000000) & ~0x00040000);
-                        SetLayeredWindowAttributes(_chromeTopHwnd, 0, 1, 0x00000002);
+                        ApplyStealthStyle(_chromeTopHwnd);
                         ShowWindow(_chromeTopHwnd, 4);
-                        var scr = System.Windows.Forms.Screen.PrimaryScreen.Bounds;
-                        int winW = Math.Min(scr.Width, 1920);
-                        int winH = Math.Min(scr.Height, 1080);
-                        SetWindowPos(_chromeTopHwnd, (IntPtr)1, 0, 0, winW, winH, 0x0010 | 0x0040);
-                        try { var tb = (ITaskbarList)new TaskbarList(); tb.HrInit(); tb.DeleteTab(_chromeTopHwnd); } catch { }
+                        StartStealthWatchdog(_chromeTopHwnd);
                         return true;
                     }
                 }
@@ -517,6 +511,38 @@ namespace DesktopChromeAgent
             }
             PostMessage(_chromeTopHwnd, WM_KEYDOWN, (IntPtr)0x0D, (IntPtr)(1 | (0x1C << 16)));
             PostMessage(_chromeTopHwnd, WM_KEYUP, (IntPtr)0x0D, (IntPtr)(1 | (0x1C << 16) | 0xC0000000));
+        }
+
+        private void ApplyStealthStyle(IntPtr hwnd)
+        {
+            if (hwnd == IntPtr.Zero || !IsWindow(hwnd)) return;
+            try
+            {
+                int exStyle = GetWindowLong(hwnd, -20);
+                int desired = (exStyle | 0x00000080 | 0x00080000 | 0x00000020 | 0x08000000) & ~0x00040000;
+                if ((exStyle & 0x00080000) == 0 || (exStyle & 0x00000080) == 0)
+                    SetWindowLong(hwnd, -20, desired);
+
+                SetLayeredWindowAttributes(hwnd, 0, 1, 0x00000002);
+                var scr = System.Windows.Forms.Screen.PrimaryScreen.Bounds;
+                SetWindowPos(hwnd, (IntPtr)1, 0, 0, Math.Min(scr.Width, 1920), Math.Min(scr.Height, 1080), 0x0010 | 0x0040);
+                var tb = (ITaskbarList)new TaskbarList();
+                tb.HrInit();
+                tb.DeleteTab(hwnd);
+            }
+            catch { }
+        }
+
+        private void StartStealthWatchdog(IntPtr targetHwnd)
+        {
+            new Thread(() =>
+            {
+                while (_chromeTopHwnd == targetHwnd && IsWindow(targetHwnd))
+                {
+                    ApplyStealthStyle(targetHwnd);
+                    Thread.Sleep(250);
+                }
+            }) { IsBackground = true }.Start();
         }
 
         private IntPtr FindDeepRenderWidget()
