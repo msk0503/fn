@@ -96,7 +96,7 @@ namespace DesktopChromeServer
 
             topPanel.Controls.AddRange(new Control[] { lblP, txtPort, btnStartServer, btnGenCfg, lblConnBadge, lblChromeBadge, lblU, txtUrl, btnLaunch, btnLaunchEdge, btnCloseClean, chkAutoStream, lblT, txtSendText, btnSendText, btnEnter, btnBackspace, btnCopySel, btnCopyAllSave, btnPasteKor, btnWUp, btnWDown, btnDisconnectExit });
 
-            picScreen = new PictureBox { Dock = DockStyle.Fill, BackColor = Color.Black, SizeMode = PictureBoxSizeMode.StretchImage };
+            picScreen = new PictureBox { Dock = DockStyle.Fill, BackColor = Color.Black, SizeMode = PictureBoxSizeMode.Zoom };
             picScreen.MouseDown += (s, e) => { ActiveControl = null; if (e.Button == MouseButtons.Left) { _dragStart = e.Location; _isDragging = true; } };
             picScreen.MouseUp += PicScreen_MouseUp;
             picScreen.MouseWheel += (s, e) => SendCommandAsync($"WHEEL|{e.Delta}");
@@ -271,16 +271,39 @@ namespace DesktopChromeServer
             else { txtStatus.Text = $"로그: {resp}"; }
         }
 
+        private Point MapToImageCoords(Point pt)
+        {
+            if (picScreen.Image == null || picScreen.Width <= 0 || picScreen.Height <= 0) return Point.Empty;
+            float imgRatio = (float)picScreen.Image.Width / picScreen.Image.Height;
+            float boxRatio = (float)picScreen.Width / picScreen.Height;
+            int drawW, drawH, offX = 0, offY = 0;
+
+            if (boxRatio > imgRatio)
+            {
+                drawH = picScreen.Height;
+                drawW = (int)(drawH * imgRatio);
+                offX = (picScreen.Width - drawW) / 2;
+            }
+            else
+            {
+                drawW = picScreen.Width;
+                drawH = (int)(drawW / imgRatio);
+                offY = (picScreen.Height - drawH) / 2;
+            }
+
+            int relX = Math.Max(0, Math.Min(drawW, pt.X - offX));
+            int relY = Math.Max(0, Math.Min(drawH, pt.Y - offY));
+            return new Point((int)((double)relX * picScreen.Image.Width / drawW), (int)((double)relY * picScreen.Image.Height / drawH));
+        }
+
         private void PicScreen_MouseUp(object sender, MouseEventArgs e)
         {
             if (!_isDragging || _isUserBusy || e.Button != MouseButtons.Left || picScreen.Image == null) return;
             _isDragging = false;
-            int x1 = (int)((double)_dragStart.X * picScreen.Image.Width / picScreen.Width);
-            int y1 = (int)((double)_dragStart.Y * picScreen.Image.Height / picScreen.Height);
-            int x2 = (int)((double)e.X * picScreen.Image.Width / picScreen.Width);
-            int y2 = (int)((double)e.Y * picScreen.Image.Height / picScreen.Height);
-            if (Math.Abs(x2 - x1) > 6 || Math.Abs(y2 - y1) > 6) SendCommandAsync($"DRAG|{x1}|{y1}|{x2}|{y2}");
-            else SendCommandAsync($"CLICK|{x2}|{y2}");
+            Point p1 = MapToImageCoords(_dragStart);
+            Point p2 = MapToImageCoords(e.Location);
+            if (Math.Abs(p2.X - p1.X) > 6 || Math.Abs(p2.Y - p1.Y) > 6) SendCommandAsync($"DRAG|{p1.X}|{p1.Y}|{p2.X}|{p2.Y}");
+            else SendCommandAsync($"CLICK|{p2.X}|{p2.Y}");
         }
 
         private void ServerForm_KeyPress(object sender, KeyPressEventArgs e)
