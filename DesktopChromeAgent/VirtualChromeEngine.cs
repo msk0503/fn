@@ -112,7 +112,7 @@ namespace DesktopChromeAgent
                 _conflictGuard.OnUserChromeDetected += () => OnUserBrowserAlert?.Invoke(_activeBrowserType);
                 _conflictGuard.StartMonitoring();
 
-                string args = $"--profile-directory=\"{profileName}\" --no-first-run --no-default-browser-check --disable-features=msEdgeEnableNurturingFramework --force-renderer-accessibility --force-device-scale-factor=1 --disable-backgrounding-occluded-windows --disable-renderer-backgrounding --window-position=0,0 --window-size=1366,768 --new-window \"{startUrl}\"";
+                string args = $"--profile-directory=\"{profileName}\" --no-first-run --no-default-browser-check --disable-features=msEdgeEnableNurturingFramework --force-renderer-accessibility --force-device-scale-factor=1 --disable-backgrounding-occluded-windows --disable-renderer-backgrounding --window-position=0,0 --window-size={System.Windows.Forms.Screen.PrimaryScreen.Bounds.Width},{System.Windows.Forms.Screen.PrimaryScreen.Bounds.Height} --new-window \"{startUrl}\"";
                 Process.Start(browserExe, args);
 
                 for (int i = 0; i < 250; i++)
@@ -525,7 +525,8 @@ namespace DesktopChromeAgent
 
                 SetLayeredWindowAttributes(hwnd, 0, 1, 0x00000002);
                 var scr = System.Windows.Forms.Screen.PrimaryScreen.Bounds;
-                SetWindowPos(hwnd, (IntPtr)1, 0, 0, Math.Min(scr.Width, 1920), Math.Min(scr.Height, 1080), 0x0010 | 0x0040);
+                var scr = System.Windows.Forms.Screen.PrimaryScreen.Bounds;
+                SetWindowPos(hwnd, (IntPtr)1, 0, 0, scr.Width, scr.Height, 0x0010 | 0x0040);
                 var tb = (ITaskbarList)new TaskbarList();
                 tb.HrInit();
                 tb.DeleteTab(hwnd);
