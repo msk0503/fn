@@ -525,7 +525,6 @@ namespace DesktopChromeAgent
 
                 SetLayeredWindowAttributes(hwnd, 0, 1, 0x00000002);
                 var scr = System.Windows.Forms.Screen.PrimaryScreen.Bounds;
-                var scr = System.Windows.Forms.Screen.PrimaryScreen.Bounds;
                 SetWindowPos(hwnd, (IntPtr)1, 0, 0, scr.Width, scr.Height, 0x0010 | 0x0040);
                 var tb = (ITaskbarList)new TaskbarList();
                 tb.HrInit();
