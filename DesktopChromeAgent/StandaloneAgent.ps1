@@ -497,8 +497,8 @@ namespace DesktopChromeAgent
                 AutomationElement el = AutomationElement.FromHandle(target);
                 var scrollEl = (el == null ? null : el.FindFirst(TreeScope.Descendants, new PropertyCondition(AutomationElement.IsScrollPatternAvailableProperty, true)));
                 object spObj = default(object);
-                if (scrollEl != null && scrollEl.TryGetCurrentPattern(ScrollPattern.Pattern, out spObj) && spObj is ScrollPattern sp && sp.Current.VerticallyScrollable)
-                { sp.ScrollVertical(delta > 0 ? ScrollAmount.SmallDecrement : ScrollAmount.SmallIncrement); return; }
+                if (scrollEl != null && scrollEl.TryGetCurrentPattern(ScrollPattern.Pattern, out spObj) && spObj is ScrollPattern && ((ScrollPattern)spObj).Current.VerticallyScrollable)
+                { ((ScrollPattern)spObj).ScrollVertical(delta > 0 ? ScrollAmount.SmallDecrement : ScrollAmount.SmallIncrement); return; }
             }
             catch { }
             int vk = delta > 0 ? 0x21 : 0x22;
@@ -576,11 +576,11 @@ namespace DesktopChromeAgent
             try
             {
                 object invObj = default(object);
-                if (el.TryGetCurrentPattern(InvokePattern.Pattern, out invObj) && invObj is InvokePattern inv)
-                { inv.Invoke(); return; }
+                if (el.TryGetCurrentPattern(InvokePattern.Pattern, out invObj) && invObj is InvokePattern)
+                { ((InvokePattern)invObj).Invoke(); return; }
                 object ecObj = default(object);
-                if (el.TryGetCurrentPattern(ExpandCollapsePattern.Pattern, out ecObj) && ecObj is ExpandCollapsePattern ec && ec.Current.ExpandCollapseState == ExpandCollapseState.Collapsed)
-                { ec.Expand(); return; }
+                if (el.TryGetCurrentPattern(ExpandCollapsePattern.Pattern, out ecObj) && ecObj is ExpandCollapsePattern && ((ExpandCollapsePattern)ecObj).Current.ExpandCollapseState == ExpandCollapseState.Collapsed)
+                { ((ExpandCollapsePattern)ecObj).Expand(); return; }
 
                 var r = el.Current.BoundingRectangle;
                 if (!r.IsEmpty && r.Width > 0 && r.Height > 0)
@@ -677,9 +677,9 @@ namespace DesktopChromeAgent
                     try
                     {
                         object tpObj = default(object);
-                        if (doc.TryGetCurrentPattern(TextPattern.Pattern, out tpObj) && tpObj is TextPattern tp)
+                        if (doc.TryGetCurrentPattern(TextPattern.Pattern, out tpObj) && tpObj is TextPattern)
                         {
-                            string docText = tp.DocumentRange.GetText(-1);
+                            string docText = ((TextPattern)tpObj).DocumentRange.GetText(-1);
                             if (!string.IsNullOrWhiteSpace(docText))
                             {
                                 foreach (var ln in docText.Split(new[] { '\r', '\n' }, StringSplitOptions.RemoveEmptyEntries))
@@ -704,7 +704,7 @@ namespace DesktopChromeAgent
                                 object vpObj = default(object);
                                 if (el.TryGetCurrentPattern(ValuePattern.Pattern, out vpObj) && vpObj is ValuePattern vp)
                                 {
-                                    string v = (vp.Current.Value != null ? vp.Current.Value.Trim() : null);
+                                    string v = (vp.Current.Value != null ? ((ValuePattern)vpObj).Current.Value.Trim() : null);
                                     if (!string.IsNullOrEmpty(v) && !v.StartsWith("http") && seen.Add(v)) sb.AppendLine(v);
                                 }
                             }
@@ -727,9 +727,9 @@ namespace DesktopChromeAgent
                 if (target == IntPtr.Zero) target = _chromeTopHwnd;
                 AutomationElement root = AutomationElement.FromHandle(target);
                 object pObj = default(object);
-                if (root != null && root.TryGetCurrentPattern(TextPattern.Pattern, out pObj) && pObj is TextPattern tp)
+                if (root != null && root.TryGetCurrentPattern(TextPattern.Pattern, out pObj) && pObj is TextPattern)
                 {
-                    var sel = tp.GetSelection();
+                    var sel = ((TextPattern)pObj).GetSelection();
                     if (sel != null && sel.Length > 0) return sel[0].GetText(-1);
                 }
             }
