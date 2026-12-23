@@ -341,7 +341,7 @@ namespace DesktopChromeAgent
                 _activeBrowserType = isEdge ? "EDGE" : "CHROME";
 
                 string browserExe = FindBrowserExecutable(isEdge);
-                string fullProfilePath; string profileName = GetLastUsedProfileName(isEdge, out fullProfilePath);
+                string fullProfilePath; string profileName = GetLastUsedProfileName(isEdge, out string fullProfilePath);
                 if (string.IsNullOrEmpty(browserExe) || string.IsNullOrEmpty(profileName)) return false;
 
                 _activeProfileDirPath = fullProfilePath;
@@ -823,7 +823,7 @@ namespace DesktopChromeAgent
             return fb.FirstOrDefault(File.Exists);
         }
 
-        private string GetLastUsedProfileName(bool isEdge, out fullProfilePath)
+        private string GetLastUsedProfileName(bool isEdge, out string fullProfilePath)
         {
             string ud = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), isEdge ? @"Microsoft\Edge\User Data" : @"Google\Chrome\User Data");
             string ls = Path.Combine(ud, "Local State");
