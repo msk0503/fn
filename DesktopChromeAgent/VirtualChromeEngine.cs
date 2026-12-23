@@ -112,7 +112,7 @@ namespace DesktopChromeAgent
                 _conflictGuard.OnUserChromeDetected += () => OnUserBrowserAlert?.Invoke(_activeBrowserType);
                 _conflictGuard.StartMonitoring();
 
-                string args = $"--profile-directory=\"{profileName}\" --no-first-run --no-default-browser-check --disable-features=msEdgeEnableNurturingFramework --force-renderer-accessibility --disable-backgrounding-occluded-windows --disable-renderer-backgrounding --window-position=0,0 --window-size=1280,800 --new-window \"{startUrl}\"";
+                string args = $"--profile-directory=\"{profileName}\" --no-first-run --no-default-browser-check --disable-features=msEdgeEnableNurturingFramework --force-renderer-accessibility --force-device-scale-factor=1 --disable-backgrounding-occluded-windows --disable-renderer-backgrounding --window-position=0,0 --window-size=1366,768 --new-window \"{startUrl}\"";
                 Process.Start(browserExe, args);
 
                 for (int i = 0; i < 250; i++)
