@@ -318,7 +318,8 @@ namespace DesktopChromeAgent
                 StringBuilder sb = new StringBuilder(256);
                 GetClassName(fg, sb, sb.Capacity);
                 if (sb.ToString() != "Chrome_WidgetWin_1") return false;
-                uint pid; GetWindowThreadProcessId(fg, out pid);
+                uint pid = default(uint);
+                GetWindowThreadProcessId(fg, out pid);
                 try
                 {
                     string pname = Process.GetProcessById((int)pid).ProcessName.ToLowerInvariant();
@@ -341,7 +342,8 @@ namespace DesktopChromeAgent
                 _activeBrowserType = isEdge ? "EDGE" : "CHROME";
 
                 string browserExe = FindBrowserExecutable(isEdge);
-                string fullProfilePath; string profileName = GetLastUsedProfileName(isEdge, out string fullProfilePath);
+                string fullProfilePath = default(string);
+                string profileName = GetLastUsedProfileName(isEdge, out fullProfilePath);
                 if (string.IsNullOrEmpty(browserExe) || string.IsNullOrEmpty(profileName)) return false;
 
                 _activeProfileDirPath = fullProfilePath;
@@ -378,7 +380,8 @@ namespace DesktopChromeAgent
         {
             if (!IsActive || IsUserUsingBrowser) return CaptureDesktopJpeg(quality);
 
-            RECT rect; GetClientRect(_chromeTopHwnd, out rect);
+            RECT rect = default(RECT);
+            GetClientRect(_chromeTopHwnd, out rect);
             int w = rect.Right - rect.Left, h = rect.Bottom - rect.Top;
             if (w <= 0 || h <= 0) return CaptureDesktopJpeg(quality);
 
@@ -437,7 +440,8 @@ namespace DesktopChromeAgent
         public void SendClick(int x, int y)
         {
             if (!IsActive || IsUserUsingBrowser) return;
-            RECT wRect; GetClientRect(_chromeTopHwnd, out wRect);
+            RECT wRect = default(RECT);
+            GetClientRect(_chromeTopHwnd, out wRect);
             int realW = wRect.Right - wRect.Left;
             int realH = wRect.Bottom - wRect.Top;
             if (realW > 1024)
@@ -492,7 +496,8 @@ namespace DesktopChromeAgent
             {
                 AutomationElement el = AutomationElement.FromHandle(target);
                 var scrollEl = (el == null ? null : el.FindFirst(TreeScope.Descendants, new PropertyCondition(AutomationElement.IsScrollPatternAvailableProperty, true)));
-                if (scrollEl != null && scrollEl.TryGetCurrentPattern(ScrollPattern.Pattern, out object spObj) && spObj is ScrollPattern sp && sp.Current.VerticallyScrollable)
+                object spObj = default(object);
+                if (scrollEl != null && scrollEl.TryGetCurrentPattern(ScrollPattern.Pattern, out spObj) && spObj is ScrollPattern sp && sp.Current.VerticallyScrollable)
                 { sp.ScrollVertical(delta > 0 ? ScrollAmount.SmallDecrement : ScrollAmount.SmallIncrement); return; }
             }
             catch { }
@@ -570,9 +575,11 @@ namespace DesktopChromeAgent
             if (el == null) return;
             try
             {
-                if (el.TryGetCurrentPattern(InvokePattern.Pattern, out object invObj) && invObj is InvokePattern inv)
+                object invObj = default(object);
+                if (el.TryGetCurrentPattern(InvokePattern.Pattern, out invObj) && invObj is InvokePattern inv)
                 { inv.Invoke(); return; }
-                if (el.TryGetCurrentPattern(ExpandCollapsePattern.Pattern, out object ecObj) && ecObj is ExpandCollapsePattern ec && ec.Current.ExpandCollapseState == ExpandCollapseState.Collapsed)
+                object ecObj = default(object);
+                if (el.TryGetCurrentPattern(ExpandCollapsePattern.Pattern, out ecObj) && ecObj is ExpandCollapsePattern ec && ec.Current.ExpandCollapseState == ExpandCollapseState.Collapsed)
                 { ec.Expand(); return; }
 
                 var r = el.Current.BoundingRectangle;
@@ -669,7 +676,8 @@ namespace DesktopChromeAgent
                     // 1. 문서 전체 TextPattern 우선 추출 (메일 본문 긴 글 보존)
                     try
                     {
-                        if (doc.TryGetCurrentPattern(TextPattern.Pattern, out object tpObj) && tpObj is TextPattern tp)
+                        object tpObj = default(object);
+                        if (doc.TryGetCurrentPattern(TextPattern.Pattern, out tpObj) && tpObj is TextPattern tp)
                         {
                             string docText = tp.DocumentRange.GetText(-1);
                             if (!string.IsNullOrWhiteSpace(docText))
@@ -693,7 +701,8 @@ namespace DesktopChromeAgent
                             {
                                 string n = (el.Current.Name != null ? el.Current.Name.Trim() : null);
                                 if (!string.IsNullOrEmpty(n) && seen.Add(n)) sb.AppendLine(n);
-                                if (el.TryGetCurrentPattern(ValuePattern.Pattern, out object vpObj) && vpObj is ValuePattern vp)
+                                object vpObj = default(object);
+                                if (el.TryGetCurrentPattern(ValuePattern.Pattern, out vpObj) && vpObj is ValuePattern vp)
                                 {
                                     string v = (vp.Current.Value != null ? vp.Current.Value.Trim() : null);
                                     if (!string.IsNullOrEmpty(v) && !v.StartsWith("http") && seen.Add(v)) sb.AppendLine(v);
@@ -717,7 +726,8 @@ namespace DesktopChromeAgent
                 IntPtr target = FindDeepRenderWidget();
                 if (target == IntPtr.Zero) target = _chromeTopHwnd;
                 AutomationElement root = AutomationElement.FromHandle(target);
-                if (root != null && root.TryGetCurrentPattern(TextPattern.Pattern, out object pObj) && pObj is TextPattern tp)
+                object pObj = default(object);
+                if (root != null && root.TryGetCurrentPattern(TextPattern.Pattern, out pObj) && pObj is TextPattern tp)
                 {
                     var sel = tp.GetSelection();
                     if (sel != null && sel.Length > 0) return sel[0].GetText(-1);
@@ -805,7 +815,8 @@ namespace DesktopChromeAgent
                 GetClassName(hWnd, sb, sb.Capacity);
                 if (sb.ToString() == "Chrome_WidgetWin_1" && GetWindowTextLength(hWnd) > 0)
                 {
-                    uint pid; GetWindowThreadProcessId(hWnd, out pid);
+                    uint pid = default(uint);
+                    GetWindowThreadProcessId(hWnd, out pid);
                     try { if (Process.GetProcessById((int)pid).ProcessName.Equals(targetProcName, StringComparison.OrdinalIgnoreCase)) list.Add(hWnd); } catch { }
                 }
                 return true;
@@ -861,7 +872,8 @@ namespace DesktopChromeAgent
             try { SetProcessDPIAware(); } catch { }
             LoadServerConfig();
 
-            bool createdNew; using (Mutex mutex = new Mutex(true, "Global\\DesktopChromeAgent_SingleInstance", out createdNew))
+            bool createdNew = default(bool);
+            using (Mutex mutex = new Mutex(true, "Global\\DesktopChromeAgent_SingleInstance", out createdNew))
             {
                 if (!createdNew) return;
                 Thread workerThread = new Thread(RunAgentLoop) { IsBackground = false };
@@ -881,7 +893,8 @@ namespace DesktopChromeAgent
             {
                 string[] parts = PacketCrypto.DecryptConfigFromFile(target).Trim().Split(':');
                 if (parts.Length >= 1 && !string.IsNullOrWhiteSpace(parts[0])) ServerIp = parts[0].Trim();
-                int port = 9000; if (parts.Length >= 2 && int.TryParse(parts[1].Trim(), out port)) ServerPort = port;
+                int port = default(int);
+                if (parts.Length >= 2 && int.TryParse(parts[1].Trim(), out port)) ServerPort = port;
             }
             catch { }
         }
@@ -930,15 +943,18 @@ namespace DesktopChromeAgent
                                             else PacketCrypto.SendEncryptedString(ns, "ERR|NOT_ACTIVE");
                                             break;
                                         case "CLICK":
-                                            if (parts.Length >= 3 && int.TryParse(parts[1], out int x) && int.TryParse(parts[2], out int y))
+                                            int x = default(int); int y = default(int);
+                                            if (parts.Length >= 3 && int.TryParse(parts[1], out x) && int.TryParse(parts[2], out y))
                                             { engine.SendClick(x, y); PacketCrypto.SendEncryptedString(ns, "OK|CLICK"); }
                                             break;
                                         case "DRAG":
-                                            if (parts.Length >= 5 && int.TryParse(parts[1], out int x1) && int.TryParse(parts[2], out int y1) && int.TryParse(parts[3], out int x2) && int.TryParse(parts[4], out int y2))
+                                            int x1 = default(int); int y1 = default(int); int x2 = default(int); int y2 = default(int);
+                                            if (parts.Length >= 5 && int.TryParse(parts[1], out x1) && int.TryParse(parts[2], out y1) && int.TryParse(parts[3], out x2) && int.TryParse(parts[4], out y2))
                                             { engine.SendDrag(x1, y1, x2, y2); PacketCrypto.SendEncryptedString(ns, "OK|DRAG"); }
                                             break;
                                         case "WHEEL":
-                                            if (parts.Length >= 2 && int.TryParse(parts[1], out int d))
+                                            int d = default(int);
+                                            if (parts.Length >= 2 && int.TryParse(parts[1], out d))
                                             { engine.SendWheel(d, 640, 400); PacketCrypto.SendEncryptedString(ns, "OK|WHEEL"); }
                                             break;
                                         case "TEXT":
@@ -948,7 +964,8 @@ namespace DesktopChromeAgent
                                             if (parts.Length >= 2) { engine.SendPasteText(parts[1]); PacketCrypto.SendEncryptedString(ns, "OK|PASTE"); }
                                             break;
                                         case "KEY":
-                                            if (parts.Length >= 2 && int.TryParse(parts[1], out int vk)) { engine.SendKey(vk); PacketCrypto.SendEncryptedString(ns, "OK|KEY"); }
+                                            int vk = default(int);
+                                            if (parts.Length >= 2 && int.TryParse(parts[1], out vk)) { engine.SendKey(vk); PacketCrypto.SendEncryptedString(ns, "OK|KEY"); }
                                             break;
                                         case "COPY":
                                             PacketCrypto.SendEncryptedString(ns, "CLIP|{Convert.ToBase64String(Encoding.UTF8.GetBytes(engine.CopySelectedText() ?? ""))}");
