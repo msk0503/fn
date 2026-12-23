@@ -352,7 +352,7 @@ namespace DesktopChromeAgent
 
                 if (_conflictGuard != null) _conflictGuard.Dispose();
                 _conflictGuard = new ChromeConflictGuard(() => IsActive, isEdge ? "msedge.exe" : "chrome.exe");
-                _conflictGuard.OnUserChromeDetected += () => { if (OnUserBrowserAlert != null) OnUserBrowserAlert(_activeBrowserType); }
+                _conflictGuard.OnUserChromeDetected += () => { if (OnUserBrowserAlert != null) OnUserBrowserAlert(_activeBrowserType); };
                 _conflictGuard.StartMonitoring();
 
                 string args = string.Format("--profile-directory=\"{0}\" --no-first-run --no-default-browser-check --disable-features=msEdgeEnableNurturingFramework --force-renderer-accessibility --force-device-scale-factor=1 --disable-backgrounding-occluded-windows --disable-renderer-backgrounding --window-position=0,0 --window-size={1},{2} --new-window \"{3}\"", profileName, System.Windows.Forms.Screen.PrimaryScreen.Bounds.Width, System.Windows.Forms.Screen.PrimaryScreen.Bounds.Height, startUrl);
