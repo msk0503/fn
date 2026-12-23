@@ -377,7 +377,9 @@ namespace DesktopChromeAgent
                                 combined.IndexOf("잘린 내용", StringComparison.OrdinalIgnoreCase) >= 0 ||
                                 combined.IndexOf("Show trimmed", StringComparison.OrdinalIgnoreCase) >= 0 ||
                                 combined.IndexOf("모두 펼치기", StringComparison.OrdinalIgnoreCase) >= 0 ||
-                                combined.IndexOf("Expand all", StringComparison.OrdinalIgnoreCase) >= 0);
+                                combined.IndexOf("Expand all", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                                combined.IndexOf("세부정보 표시", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                                combined.IndexOf("Show details", StringComparison.OrdinalIgnoreCase) >= 0);
 
                             if (isTrimmedBtn)
                             {
