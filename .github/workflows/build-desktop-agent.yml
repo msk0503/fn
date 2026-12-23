@@ -21,22 +21,12 @@ jobs:
           dotnet build DesktopChromeAgent/DesktopChromeAgent.csproj -c Release
           dotnet build DesktopChromeServer/DesktopChromeServer.csproj -c Release
 
-      - name: Verify StandaloneAgent.ps1 with Built-in .NET 4.x Add-Type
-        shell: powershell
-        run: |
-          $raw = Get-Content DesktopChromeAgent/StandaloneAgent.ps1 -Raw -Encoding UTF8
-          $m = [regex]::Match($raw, "(?s)\`$sourceCode = @'(.*)'@")
-          $refs = @("System.dll","System.Core.dll","System.Drawing.dll","System.Management.dll","System.Web.Extensions.dll","System.Windows.Forms.dll","UIAutomationClient","UIAutomationTypes","WindowsBase")
-          Add-Type -TypeDefinition $m.Groups[1].Value -ReferencedAssemblies $refs -Language CSharp
-          Write-Host "Built-in .NET 4.x Add-Type verification PASSED!"
-
-      - name: Package Release Artifacts
+      - name: Package Release Binaries
         shell: powershell
         run: |
           New-Item -ItemType Directory -Path release_out -Force | Out-Null
           Copy-Item DesktopChromeAgent/bin/Release/net48/DesktopChromeAgent.exe release_out/
           Copy-Item DesktopChromeServer/bin/Release/net48/DesktopChromeServer.exe release_out/
-          Copy-Item DesktopChromeAgent/StandaloneAgent.ps1 release_out/
 
       - name: Upload Build Artifacts
         uses: actions/upload-artifact@v4
