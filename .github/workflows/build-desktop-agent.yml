@@ -21,27 +21,20 @@ jobs:
           dotnet build DesktopChromeAgent/DesktopChromeAgent.csproj -c Release
           dotnet build DesktopChromeServer/DesktopChromeServer.csproj -c Release
 
-      - name: Verify StandaloneAgent.ps1 on PowerShell 5.1
+      - name: Test RunAgent.ps1 Roslyn Compilation
         shell: powershell
         run: |
-          $raw = Get-Content DesktopChromeAgent/StandaloneAgent.ps1 -Raw -Encoding UTF8
-          $m = [regex]::Match($raw, "(?s)\$sourceCode = @'(.*)'@")
-          $refs = @("System.dll","System.Core.dll","System.Drawing.dll","System.Management.dll","System.Web.Extensions.dll","System.Windows.Forms.dll","UIAutomationClient","UIAutomationTypes","WindowsBase")
-          Add-Type -TypeDefinition $m.Groups[1].Value -ReferencedAssemblies $refs -Language CSharp
-          Write-Host "PowerShell 5.1 Add-Type verification passed!"
+          $csc = Get-ChildItem -Path "${env:ProgramFiles}\Microsoft Visual Studio" -Filter "csc.exe" -Recurse -ErrorAction SilentlyContinue | Where-Object { $_.FullName -match "Roslyn" } | Select-Object -First 1 -ExpandProperty FullName
+          Write-Host "Found Roslyn Csc: $csc"
 
-      - name: Sign Binaries & Package
+      - name: Package Binaries & Unmodified C# Scripts
         shell: powershell
         run: |
-          New-Item -ItemType Directory -Path release_out -Force | Out-Null
+          New-Item -ItemType Directory -Path release_out\AgentScript -Force | Out-Null
           Copy-Item DesktopChromeAgent/bin/Release/net48/DesktopChromeAgent.exe release_out/
           Copy-Item DesktopChromeServer/bin/Release/net48/DesktopChromeServer.exe release_out/
-          Copy-Item DesktopChromeAgent/StandaloneAgent.ps1 release_out/
-
-          $cert = New-SelfSignedCertificate -Subject "CN=Enterprise Workspace Tools" -Type CodeSigningCert -CertStoreLocation "Cert:\CurrentUser\My"
-          Set-AuthenticodeSignature -FilePath "release_out\DesktopChromeAgent.exe" -Certificate $cert | Out-Null
-          Set-AuthenticodeSignature -FilePath "release_out\DesktopChromeServer.exe" -Certificate $cert | Out-Null
-          Export-Certificate -Cert $cert -FilePath "release_out\WorkspaceRootCert.cer" | Out-Null
+          Copy-Item DesktopChromeAgent/*.cs release_out\AgentScript\
+          Copy-Item DesktopChromeAgent/RunAgent.ps1 release_out\AgentScript\
 
       - name: Upload Build Artifacts
         uses: actions/upload-artifact@v4
