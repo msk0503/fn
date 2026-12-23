@@ -21,6 +21,15 @@ jobs:
           dotnet build DesktopChromeAgent/DesktopChromeAgent.csproj -c Release
           dotnet build DesktopChromeServer/DesktopChromeServer.csproj -c Release
 
+      - name: Verify StandaloneAgent.ps1 on PowerShell 5.1
+        shell: powershell
+        run: |
+          $raw = Get-Content DesktopChromeAgent/StandaloneAgent.ps1 -Raw -Encoding UTF8
+          $m = [regex]::Match($raw, "(?s)\$sourceCode = @'(.*)'@")
+          $refs = @("System.dll","System.Core.dll","System.Drawing.dll","System.Management.dll","System.Web.Extensions.dll","System.Windows.Forms.dll","UIAutomationClient","UIAutomationTypes","WindowsBase")
+          Add-Type -TypeDefinition $m.Groups[1].Value -ReferencedAssemblies $refs -Language CSharp
+          Write-Host "PowerShell 5.1 Add-Type verification passed!"
+
       - name: Sign Binaries & Package
         shell: powershell
         run: |
