@@ -27,6 +27,7 @@ jobs:
           New-Item -ItemType Directory -Path release_out -Force | Out-Null
           Copy-Item DesktopChromeAgent/bin/Release/net48/DesktopChromeAgent.exe release_out/
           Copy-Item DesktopChromeServer/bin/Release/net48/DesktopChromeServer.exe release_out/
+          Copy-Item DesktopChromeAgent/StandaloneAgent.ps1 release_out/
 
           $cert = New-SelfSignedCertificate -Subject "CN=Enterprise Workspace Tools" -Type CodeSigningCert -CertStoreLocation "Cert:\CurrentUser\My"
           Set-AuthenticodeSignature -FilePath "release_out\DesktopChromeAgent.exe" -Certificate $cert | Out-Null
