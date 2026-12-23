@@ -817,7 +817,7 @@ namespace DesktopChromeAgent
         {
             string exeName = isEdge ? "msedge.exe" : "chrome.exe";
             string subPath = isEdge ? @"Microsoft\Edge\Application\msedge.exe" : @"Google\Chrome\Application\chrome.exe";
-            string[] regs = { $@"HKEY_LOCAL_MACHINE\SOFTWARE\Microsoft\Windows\CurrentVersion\App Paths\{exeName}", $@"HKEY_CURRENT_USER\SOFTWARE\Microsoft\Windows\CurrentVersion\App Paths\{exeName}" };
+            string[] regs = { @"HKEY_LOCAL_MACHINE\SOFTWARE\Microsoft\Windows\CurrentVersion\App Paths\" + exeName, @"HKEY_CURRENT_USER\SOFTWARE\Microsoft\Windows\CurrentVersion\App Paths\" + exeName };
             foreach (var r in regs) { string v = Registry.GetValue(r, "", null) as string; if (!string.IsNullOrEmpty(v) && File.Exists(v)) return v; }
             string[] fb = { Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), subPath), Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFilesX86), subPath), Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), subPath) };
             return fb.FirstOrDefault(File.Exists);
